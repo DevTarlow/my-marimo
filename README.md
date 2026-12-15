@@ -184,6 +184,7 @@ There is no lint script in `package.json` yet.
 - One attachment per message, 100 KB max, plain text only (`.txt`, `.md`, `.markdown`, `.json`, `.csv`, `.tsv`, `.log`, `.yaml`, `.yml`). Binary files are rejected.
 - A chat turn stops after 8 tool rounds.
 - The context meter estimates tokens against 16384 and does not trim history. Long chats can exceed the model's context window.
+- `SOUL.md` and `MEMORY.md` are sent in full on every turn, so a long persona or a large pinned-memory file eats into that same budget.
 - MCP connection attempts time out after 10 seconds. New MCP servers default to asking for confirmation before each tool runs.
 - The API has no authentication and accepts any CORS origin. Keep `HOST` on `127.0.0.1`.
 - The web app has a PWA manifest but no service worker, so the shell is not cached offline.
