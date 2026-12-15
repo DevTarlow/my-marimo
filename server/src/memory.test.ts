@@ -121,3 +121,34 @@ describe('restoreDefaultSoul', () => {
     assert.equal(memory.isDefaultSoulContent(result.content), true);
   });
 });
+
+describe('estimateCorePromptTokens', () => {
+  it('keeps the shipped SOUL.md and MEMORY.md pair quiet against the 16384-token budget', async () => {
+    await memory.writeMemoryFile('SOUL.md', memory.DEFAULT_SOUL_MD);
+    await memory.writeMemoryFile('MEMORY.md', memory.DEFAULT_MEMORY_MD);
+
+    const tokens = await memory.estimateCorePromptTokens();
+
+    assert.ok(tokens > 0);
+    assert.ok(tokens < 16384 * 0.2, `expected a small pair, got ${tokens} tokens`);
+  });
+
+  it('grows with MEMORY.md so a large pinned file crosses the warning share', async () => {
+    await memory.writeMemoryFile('SOUL.md', memory.DEFAULT_SOUL_MD);
+    await memory.writeMemoryFile(
+      'MEMORY.md',
+      `# Pinned Memory\n\n${'- A remembered fact that fills a whole line on its own.\n'.repeat(400)}`
+    );
+
+    const tokens = await memory.estimateCorePromptTokens();
+
+    assert.ok(tokens >= 16384 * 0.2, `expected a loud pair, got ${tokens} tokens`);
+  });
+
+  it('ignores surrounding whitespace so an untouched file reads as empty', async () => {
+    await memory.writeMemoryFile('SOUL.md', '   \n\n');
+    await memory.writeMemoryFile('MEMORY.md', '');
+
+    assert.equal(await memory.estimateCorePromptTokens(), 0);
+  });
+});

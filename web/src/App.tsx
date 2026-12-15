@@ -132,6 +132,7 @@ export const App: React.FC = () => {
   const [isWrappingUp, setIsWrappingUp] = useState(false);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   const [promptOverheadTokens, setPromptOverheadTokens] = useState(DEFAULT_PROMPT_OVERHEAD_TOKENS);
+  const [corePromptTokens, setCorePromptTokens] = useState<number | null>(null);
   const [memoryRefreshKey, setMemoryRefreshKey] = useState(0);
 
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -234,6 +235,9 @@ export const App: React.FC = () => {
       const health = await getHealth();
       if (typeof health.promptOverheadTokens === 'number' && health.promptOverheadTokens > 0) {
         setPromptOverheadTokens(health.promptOverheadTokens);
+      }
+      if (typeof health.corePromptTokens === 'number') {
+        setCorePromptTokens(health.corePromptTokens);
       }
     } catch {
       // ignore if server unavailable
@@ -893,6 +897,7 @@ export const App: React.FC = () => {
         notificationPermission={notificationPermission}
         estimatedContextTokens={estimatedContextTokens}
         contextLimitTokens={DEFAULT_CONTEXT_LIMIT}
+        corePromptTokens={corePromptTokens ?? undefined}
         llmStatus={llmStatus}
         checkingConnection={checkingConnection}
         attachedFile={attachedFile}

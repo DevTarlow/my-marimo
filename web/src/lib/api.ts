@@ -53,6 +53,7 @@ export interface HealthInfo {
   builtinToolCount: number;
   mcpToolCount: number;
   promptOverheadTokens?: number;
+  corePromptTokens?: number;
 }
 
 export interface MemoryFileEntry {

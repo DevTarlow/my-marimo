@@ -1081,6 +1081,12 @@ select {
   flex-wrap: wrap;
 }
 
+.composer-meta-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .context-meter {
   font-family: var(--font-mono);
   font-size: 11px;

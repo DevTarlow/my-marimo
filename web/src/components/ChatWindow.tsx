@@ -49,6 +49,7 @@ interface ChatWindowProps {
   notificationPermission: NotificationPermission | 'unsupported';
   estimatedContextTokens: number;
   contextLimitTokens: number;
+  corePromptTokens?: number;
   llmStatus: LlmStatus | null;
   checkingConnection: boolean;
   attachedFile: AttachedTextFile | null;
@@ -79,6 +80,25 @@ function formatTokenCount(tokens: number): string {
     return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`;
   }
   return String(tokens);
+}
+
+export const CORE_PROMPT_WARN_SHARE = 0.2;
+export const CORE_PROMPT_DANGER_SHARE = 0.4;
+
+export function getCorePromptLoadLevel(
+  corePromptTokens: number,
+  contextLimitTokens: number
+): 'quiet' | 'warn' | 'danger' {
+  if (contextLimitTokens <= 0) {
+    return 'quiet';
+  }
+  if (corePromptTokens >= contextLimitTokens * CORE_PROMPT_DANGER_SHARE) {
+    return 'danger';
+  }
+  if (corePromptTokens >= contextLimitTokens * CORE_PROMPT_WARN_SHARE) {
+    return 'warn';
+  }
+  return 'quiet';
 }
 
 export type ToolCallRenderEntry =
@@ -156,6 +176,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   notificationPermission,
   estimatedContextTokens,
   contextLimitTokens,
+  corePromptTokens,
   llmStatus,
   checkingConnection,
   attachedFile,
@@ -268,6 +289,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   };
 
   const isDisconnected = llmStatus !== null && !llmStatus.connected;
+  const corePromptLevel =
+    corePromptTokens === undefined ? 'quiet' : getCorePromptLoadLevel(corePromptTokens, contextLimitTokens);
 
   return (
     <div
@@ -666,18 +689,30 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         )}
 
         <div className="composer-meta-bar">
-          <span
-            className={`context-meter ${
-              estimatedContextTokens >= contextLimitTokens * 0.9
-                ? 'danger'
-                : estimatedContextTokens >= contextLimitTokens * 0.75
-                  ? 'warn'
-                  : ''
-            }`}
-            title="Estimated context usage (system prompt + pinned memory + tools + current chat)"
-          >
-            ~{formatTokenCount(estimatedContextTokens)} / {formatTokenCount(contextLimitTokens)}
-          </span>
+          <div className="composer-meta-meter">
+            <span
+              className={`context-meter ${
+                estimatedContextTokens >= contextLimitTokens * 0.9
+                  ? 'danger'
+                  : estimatedContextTokens >= contextLimitTokens * 0.75
+                    ? 'warn'
+                    : ''
+              }`}
+              title="Estimated context usage (system prompt + pinned memory + tools + current chat)"
+            >
+              ~{formatTokenCount(estimatedContextTokens)} / {formatTokenCount(contextLimitTokens)}
+            </span>
+            {corePromptTokens !== undefined && (
+              <span
+                className={`context-meter ${corePromptLevel === 'quiet' ? '' : corePromptLevel}`}
+                title={`SOUL.md + MEMORY.md ride in every turn (~${formatTokenCount(corePromptTokens)} tokens, ${Math.round(
+                  (corePromptTokens / contextLimitTokens) * 100
+                )}% of the budget). Trim one if their share crowds out chat.`}
+              >
+                soul+memory ~{formatTokenCount(corePromptTokens)}
+              </span>
+            )}
+          </div>
 
           {messages.length > 0 && !isStreaming && (
             <div className="composer-meta-actions">

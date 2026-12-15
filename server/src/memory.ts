@@ -525,3 +525,12 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 
   return sections.join('\n');
 }
+
+/** Rough token cost of the two files that ride in every turn, using the meter's 4-chars-per-token math. */
+export async function estimateCorePromptTokens(): Promise<number> {
+  const [soul, memory] = await Promise.all([
+    readMemoryFile('SOUL.md'),
+    readMemoryFile('MEMORY.md')
+  ]);
+  return Math.ceil((soul.trim().length + memory.trim().length) / 4);
+}

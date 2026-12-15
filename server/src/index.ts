@@ -25,6 +25,7 @@ import {
   buildSystemPrompt,
   clearCompletedReminders,
   ensureDataDir,
+  estimateCorePromptTokens,
   isDefaultSoulContent,
   listMemoryFiles,
   readMemoryFile,
@@ -60,6 +61,7 @@ app.get('/api/health', async (_req, res) => {
   const activeTools = getActiveTools(mcpManager, mcpConfig);
   const mcpSection = formatMcpRoutingSection(activeTools, mcpManager.getStatuses(mcpConfig));
   const systemPrompt = await buildSystemPrompt({ mcpSection });
+  const corePromptTokens = await estimateCorePromptTokens();
   const toolsChars =
     activeTools.length > 0 ? JSON.stringify(toOpenAiTools(activeTools)).length : 0;
   res.json({
@@ -68,7 +70,8 @@ app.get('/api/health', async (_req, res) => {
     activeToolCount: activeTools.length,
     builtinToolCount: activeTools.filter((t) => t.source === 'builtin').length,
     mcpToolCount: activeTools.filter((t) => t.source === 'mcp').length,
-    promptOverheadTokens: Math.ceil((systemPrompt.length + toolsChars) / 4)
+    promptOverheadTokens: Math.ceil((systemPrompt.length + toolsChars) / 4),
+    corePromptTokens
   });
 });
 

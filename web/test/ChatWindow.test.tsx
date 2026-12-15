@@ -6,7 +6,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   ChatWindow,
+  CORE_PROMPT_WARN_SHARE,
   getCopyButtonClassName,
+  getCorePromptLoadLevel,
   groupToolCalls,
   type ToolCallCardItem,
   type UiMessage
@@ -15,7 +17,7 @@ import {
 const noop = () => {};
 const noopAsync = async () => {};
 
-function renderChatWindow(messages: UiMessage[]): string {
+function renderChatWindow(messages: UiMessage[], corePromptTokens?: number): string {
   return renderToStaticMarkup(
     <ChatWindow
       messages={messages}
@@ -27,6 +29,7 @@ function renderChatWindow(messages: UiMessage[]): string {
       notificationPermission="default"
       estimatedContextTokens={450}
       contextLimitTokens={16384}
+      corePromptTokens={corePromptTokens}
       llmStatus={{
         connected: true,
         endpoint: 'http://127.0.0.1:8080/v1',
@@ -151,5 +154,28 @@ describe('ChatWindow message action copy and hover state', () => {
       css,
       /\.msg-row:hover\s+\.msg-action-btn,\s*\.msg-row:focus-within\s+\.msg-action-btn,\s*\.msg-action-btn\.copied\s*\{/
     );
+  });
+});
+
+describe('ChatWindow soul+memory cost badge', () => {
+  it('stays quiet for the shipped pair and warns once SOUL.md plus MEMORY.md take a fifth of the budget', () => {
+    assert.equal(getCorePromptLoadLevel(836, 16384), 'quiet');
+    assert.equal(getCorePromptLoadLevel(16384 * CORE_PROMPT_WARN_SHARE, 16384), 'warn');
+    assert.equal(getCorePromptLoadLevel(8192, 16384), 'danger');
+    assert.equal(getCorePromptLoadLevel(5000, 0), 'quiet');
+
+    const quiet = renderChatWindow([], 836);
+    assert.ok(quiet.includes('soul+memory ~836'));
+    assert.ok(quiet.includes('class="context-meter "'));
+    assert.ok(!quiet.includes('context-meter warn'));
+
+    const loud = renderChatWindow([], 5000);
+    assert.ok(loud.includes('soul+memory ~5k'));
+    assert.ok(loud.includes('class="context-meter warn"'));
+    assert.ok(loud.includes('31% of the budget'));
+  });
+
+  it('renders no badge until health reports a figure', () => {
+    assert.ok(!renderChatWindow([]).includes('soul+memory'));
   });
 });
