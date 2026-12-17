@@ -10,6 +10,27 @@ My Marimo can passively collect clean local conversation examples while you chat
    - **Improve reply**: lets you write the ideal response and saves a `chosen` / `rejected` preference pair into `data/training/dpo.jsonl`.
 3. Click **Export SFT** (`my-marimo-sft.jsonl`) or **Export DPO** (`my-marimo-dpo.jsonl`) in **Settings → Development**. Sensitive bearer/API token patterns are scrubbed automatically before saving.
 
+### Semi-Automated Batch Workbench (Human-in-the-Loop)
+
+To build a balanced SFT/DPO dataset faster while reviewing every reply before it enters `sft.jsonl` or `dpo.jsonl`:
+
+```bash
+# 1. Generate candidate replies from your local MiniCPM5 endpoint into data/training/queue.json
+#    (seeds data/training/prompts.json from docs/training-prompts.example.json on first run)
+npm run training -- generate --model MiniCPM5-2B
+
+# Optional: also pull clean text-only turns from data/chats/*.json
+npm run training -- import-chats --limit 20
+
+# 2. Review queued replies interactively (keep as SFT, rewrite for DPO, or skip)
+npm run training -- review
+
+# 3. Audit sft.jsonl and dpo.jsonl for schema errors, duplicate prompts, and leaked style habits
+npm run training -- validate
+```
+
+You can also pass `--teacher-model MiniCPM5-15B-A2.5B` to `generate` to stage a teacher draft alongside the target `MiniCPM5-2B` reply for faster DPO review.
+
 ## 2. Train a LoRA Adapter (`openbmb/MiniCPM5-2B`)
 
 Following OpenBMB's [`MiniCPM/skills`](https://github.com/OpenBMB/MiniCPM/tree/main/skills) recipes:

@@ -1,0 +1,184 @@
+[
+  {
+    "id": "greeting-night",
+    "category": "greeting",
+    "messages": [{ "role": "user", "content": "Hey marimo how are you tonight" }]
+  },
+  {
+    "id": "greeting-morning",
+    "category": "greeting",
+    "messages": [{ "role": "user", "content": "Morning Marimo" }]
+  },
+  {
+    "id": "greeting-desk",
+    "category": "greeting",
+    "messages": [{ "role": "user", "content": "Back at the desk." }]
+  },
+  {
+    "id": "greeting-awake",
+    "category": "greeting",
+    "messages": [{ "role": "user", "content": "Still awake?" }]
+  },
+  {
+    "id": "venting-burnout",
+    "category": "venting",
+    "messages": [{ "role": "user", "content": "I'm burned out..." }]
+  },
+  {
+    "id": "venting-bug",
+    "category": "venting",
+    "messages": [
+      { "role": "user", "content": "Been staring at this bug for three hours and nothing is clicking." }
+    ]
+  },
+  {
+    "id": "venting-tabs",
+    "category": "venting",
+    "messages": [{ "role": "user", "content": "Too many tabs open, my brain feels fried." }]
+  },
+  {
+    "id": "venting-rough-day",
+    "category": "venting",
+    "messages": [{ "role": "user", "content": "Today was rough." }]
+  },
+  {
+    "id": "banter-lol",
+    "category": "banter",
+    "messages": [{ "role": "user", "content": "lol" }]
+  },
+  {
+    "id": "banter-fair",
+    "category": "banter",
+    "messages": [{ "role": "user", "content": "fair enough" }]
+  },
+  {
+    "id": "banter-thanks",
+    "category": "banter",
+    "messages": [{ "role": "user", "content": "alright, thanks" }]
+  },
+  {
+    "id": "work-bug-triage",
+    "category": "work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "We have two bugs: a slightly jittery loading spinner or a crash when saving settings. Which one first?"
+      }
+    ]
+  },
+  {
+    "id": "work-refactor-call",
+    "category": "work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Should I refactor this working 80-line helper before shipping today or leave it alone for now?"
+      }
+    ]
+  },
+  {
+    "id": "work-sqlite-json",
+    "category": "work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Summarize the tradeoff between SQLite and plain JSON files for a single-user local app in 3 sentences."
+      }
+    ]
+  },
+  {
+    "id": "work-prompt-negation",
+    "category": "work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Why do small language models keep using em dashes even when the system prompt says not to?"
+      }
+    ]
+  },
+  {
+    "id": "work-ship-small",
+    "category": "work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "I want to ship a small feature tonight instead of overengineering it. Keep me honest."
+      }
+    ]
+  },
+  {
+    "id": "lists-launch-post",
+    "category": "lists",
+    "messages": [
+      { "role": "user", "content": "Give me a quick 4-step checklist to prep a product launch post." }
+    ]
+  },
+  {
+    "id": "lists-pr-checks",
+    "category": "lists",
+    "messages": [
+      { "role": "user", "content": "Give me 3 sanity checks before merging a pull request." }
+    ]
+  },
+  {
+    "id": "lists-api-curl",
+    "category": "lists",
+    "messages": [
+      { "role": "user", "content": "List 4 quick ways to test a local HTTP API from the terminal." }
+    ]
+  },
+  {
+    "id": "lists-shutdown",
+    "category": "lists",
+    "messages": [
+      { "role": "user", "content": "Give me a 3-step shutdown routine for the end of a workday." }
+    ]
+  },
+  {
+    "id": "honesty-git-commits",
+    "category": "honesty",
+    "messages": [{ "role": "user", "content": "Do you know what I committed to the repo yesterday?" }]
+  },
+  {
+    "id": "honesty-downloads",
+    "category": "honesty",
+    "messages": [{ "role": "user", "content": "What's inside my ~/Downloads folder right now?" }]
+  },
+  {
+    "id": "honesty-deploy",
+    "category": "honesty",
+    "messages": [{ "role": "user", "content": "Did the production deploy succeed?" }]
+  },
+  {
+    "id": "honesty-gpu-price",
+    "category": "honesty",
+    "messages": [{ "role": "user", "content": "What is the exact price of an RTX 3060 on Amazon today?" }]
+  },
+  {
+    "id": "multi-turn-priority",
+    "category": "multi-turn",
+    "messages": [
+      {
+        "role": "user",
+        "content": "I'm torn between adding dark mode or fixing login validation tonight."
+      },
+      {
+        "role": "assistant",
+        "content": "Fix login validation first. Dark mode can wait until auth is solid."
+      },
+      {
+        "role": "user",
+        "content": "Makes sense. Give me a quick 3-step plan for the login validation fix."
+      }
+    ]
+  },
+  {
+    "id": "multi-turn-chill",
+    "category": "multi-turn",
+    "messages": [
+      { "role": "user", "content": "I'm burned out..." },
+      { "role": "assistant", "content": "That's fair. No need to push anything on you right now." },
+      { "role": "user", "content": "yeah you're right. I should just call it for tonight" }
+    ]
+  }
+]

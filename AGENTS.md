@@ -17,6 +17,7 @@ npm run typecheck
 npm test
 npm run build
 npm run start
+npm run training -- --help
 npm run tauri:dev
 npm run tauri:build
 ```
@@ -54,7 +55,8 @@ sections and voice; leave untouched prose alone.
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
 - `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
 - `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
-- `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
+- `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, dataset style lint/validation, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
+- `server/src/training-workbench.ts`: human-in-the-loop CLI (`generate`, `import-chats`, `review`, `validate`, `stats`) for staging and approving SFT/DPO training data in `data/training/`.
 - `server/src/chats.ts`: persistent local conversation threads (`data/chats/*.json`) and ranked chat search.
 - `server/src/tools.ts`: built-in memory, skill, and reminder tools, MCP tool exposure.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
@@ -73,6 +75,7 @@ sections and voice; leave untouched prose alone.
 - `src-tauri/Cargo.toml`: Rust dependencies for the Tauri v2 desktop shell.
 - `skills.example/`: tracked starter `SKILL.md` templates.
 - `docs/FINETUNE.md`: `MiniCPM5-2B` LoRA fine-tuning and GGUF adapter conversion guide.
+- `docs/training-prompts.example.json`: starter prompt bank for the semi-automated `npm run training` workbench.
 - `data/`: local runtime state (gitignored except `mcp.example.json`).
 - `web/public/`: PWA manifest and icons.
 - `package.json`: workspace scripts for `server` and `web`.

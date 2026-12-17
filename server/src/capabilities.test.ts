@@ -605,4 +605,47 @@ describe('fine-tune dataset capture, secret scrubbing, and GGUF adapter listing'
     assert.equal(afterClear.sftCount, 0);
     assert.equal(afterClear.dpoCount, 0);
   });
+
+  it('lints style leaks, strips <think> tags, and validates SFT/DPO datasets', async () => {
+    await training.clearTrainingLogs();
+
+    assert.equal(
+      training.stripThinkingTags('<think>internal plan</think>\nQuiet night on the desk.'),
+      'Quiet night on the desk.'
+    );
+
+    assert.deepEqual(
+      training.lintTrainingReply(
+        "Great question! I'm just a moss ball — how can I help you tonight?"
+      ),
+      ['em-dash', 'filler-opener', 'support-closer', 'literal-persona-disclaimer']
+    );
+    assert.deepEqual(training.lintTrainingReply('Quiet night on the desk.'), []);
+
+    await training.recordSftExample([
+      { role: 'user', content: 'Hey Marimo' },
+      { role: 'assistant', content: 'Evening — good to see you.' }
+    ]);
+    await training.recordSftExample([
+      { role: 'user', content: 'Hey Marimo' },
+      { role: 'assistant', content: 'Evening.' }
+    ]);
+    await training.recordDpoExample({
+      messages: [{ role: 'user', content: 'Checklist?' }],
+      chosen: '1. First step: check the logs.',
+      rejected: '1. First step — check the logs.'
+    });
+
+    const report = await training.validateTrainingDatasets();
+    assert.equal(report.sftCount, 2);
+    assert.equal(report.dpoCount, 1);
+    assert.ok(report.issues.some((i) => i.dataset === 'sft' && i.kind === 'lint'));
+    assert.ok(report.issues.some((i) => i.dataset === 'sft' && i.kind === 'duplicate-prompt'));
+    assert.equal(
+      report.issues.some((i) => i.dataset === 'dpo'),
+      false
+    );
+
+    await training.clearTrainingLogs();
+  });
 });

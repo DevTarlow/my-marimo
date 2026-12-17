@@ -48,14 +48,14 @@ export function scrubSensitiveText(text: string): string {
   return out;
 }
 
-async function ensureTrainingDirs(): Promise<void> {
+export async function ensureTrainingDirs(): Promise<void> {
   await Promise.all([
     fs.mkdir(TRAINING_DIR, { recursive: true }),
     fs.mkdir(ADAPTERS_DIR, { recursive: true })
   ]);
 }
 
-async function buildCompactTrainingSystemPrompt(): Promise<string> {
+export async function buildCompactTrainingSystemPrompt(): Promise<string> {
   const [soul, voice] = await Promise.all([
     readMemoryFile('SOUL.md'),
     readMemoryFile('VOICE.md')
@@ -65,6 +65,39 @@ async function buildCompactTrainingSystemPrompt(): Promise<string> {
     parts.push('## How We Talk (VOICE.md)\n' + voice.trim());
   }
   return scrubSensitiveText(parts.filter(Boolean).join('\n\n'));
+}
+
+/** Strip `<think>...</think>` blocks if a local endpoint embeds reasoning inline in `content`. */
+export function stripThinkingTags(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+const REPLY_LINT_RULES: Array<{ label: string; test: RegExp }> = [
+  { label: 'em-dash', test: /—/ },
+  {
+    label: 'filler-opener',
+    test: /^(?:certainly|great question|totally understand|i'?d be happy to|sure thing|of course)[!,.]/i
+  },
+  {
+    label: 'support-closer',
+    test: /\b(?:how can i help|let me know if you need|want me to\b|just say the word|say which and i'?ll|anything else i can)\b/i
+  },
+  {
+    label: 'literal-persona-disclaimer',
+    test: /\b(?:i'?m just a moss ball|as an ai|as a moss ball)\b/i
+  }
+];
+
+/** Flag style habits in a candidate or target reply that contradict Marimo's voice rules. */
+export function lintTrainingReply(text: string): string[] {
+  const trimmed = text.trim();
+  const flags: string[] = [];
+  for (const rule of REPLY_LINT_RULES) {
+    if (rule.test.test(trimmed)) {
+      flags.push(rule.label);
+    }
+  }
+  return flags;
 }
 
 function sanitizeConversationMessages(
@@ -135,7 +168,7 @@ export async function recordDpoExample(input: {
   return record;
 }
 
-async function readJsonlLines<T>(filePath: string): Promise<T[]> {
+export async function readJsonlLines<T>(filePath: string): Promise<T[]> {
   try {
     const raw = await fs.readFile(filePath, 'utf8');
     const items: T[] = [];
@@ -155,6 +188,134 @@ async function readJsonlLines<T>(filePath: string): Promise<T[]> {
     }
     throw err;
   }
+}
+
+export interface DatasetIssue {
+  dataset: 'sft' | 'dpo';
+  line: number;
+  kind: 'malformed' | 'invalid' | 'duplicate-prompt' | 'lint';
+  detail: string;
+}
+
+export interface DatasetValidationReport {
+  sftCount: number;
+  dpoCount: number;
+  issues: DatasetIssue[];
+}
+
+async function inspectJsonlFile(
+  dataset: 'sft' | 'dpo',
+  filePath: string
+): Promise<{
+  records: Array<{ line: number; data: Record<string, unknown> }>;
+  issues: DatasetIssue[];
+}> {
+  const issues: DatasetIssue[] = [];
+  const records: Array<{ line: number; data: Record<string, unknown> }> = [];
+
+  let raw = '';
+  try {
+    raw = await fs.readFile(filePath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { records, issues };
+    }
+    throw err;
+  }
+
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (!parsed || typeof parsed !== 'object') {
+        issues.push({ dataset, line: i + 1, kind: 'malformed', detail: 'Line is not a JSON object.' });
+      } else {
+        records.push({ line: i + 1, data: parsed as Record<string, unknown> });
+      }
+    } catch {
+      issues.push({ dataset, line: i + 1, kind: 'malformed', detail: 'Invalid JSON syntax.' });
+    }
+  }
+  return { records, issues };
+}
+
+function getLastUserPromptKey(messages: unknown): string {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i] as { role?: unknown; content?: unknown } | undefined;
+    if (msg?.role === 'user' && typeof msg.content === 'string') {
+      return msg.content.trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
+/** Audit SFT and DPO training logs for schema issues, duplicates, and leaked style habits. */
+export async function validateTrainingDatasets(): Promise<DatasetValidationReport> {
+  const [sftInspection, dpoInspection] = await Promise.all([
+    inspectJsonlFile('sft', SFT_JSONL_PATH),
+    inspectJsonlFile('dpo', DPO_JSONL_PATH)
+  ]);
+
+  const issues: DatasetIssue[] = [...sftInspection.issues, ...dpoInspection.issues];
+  const seenSftPrompts = new Set<string>();
+  let sftCount = 0;
+
+  for (const { line, data } of sftInspection.records) {
+    const msgs = Array.isArray(data.messages) ? (data.messages as TrainingMessage[]) : [];
+    const last = msgs[msgs.length - 1];
+    if (msgs.length === 0 || last?.role !== 'assistant' || !last.content?.trim()) {
+      issues.push({ dataset: 'sft', line, kind: 'invalid', detail: 'Missing final assistant reply.' });
+      continue;
+    }
+    sftCount += 1;
+
+    const promptKey = getLastUserPromptKey(msgs);
+    if (promptKey && seenSftPrompts.has(promptKey)) {
+      issues.push({ dataset: 'sft', line, kind: 'duplicate-prompt', detail: `Duplicate prompt: "${promptKey.slice(0, 60)}"` });
+    } else if (promptKey) {
+      seenSftPrompts.add(promptKey);
+    }
+
+    const flags = lintTrainingReply(last.content);
+    if (flags.length > 0) {
+      issues.push({ dataset: 'sft', line, kind: 'lint', detail: `Assistant reply flags: ${flags.join(', ')}` });
+    }
+  }
+
+  const seenDpoPrompts = new Set<string>();
+  let dpoCount = 0;
+
+  for (const { line, data } of dpoInspection.records) {
+    const msgs = Array.isArray(data.messages) ? (data.messages as TrainingMessage[]) : [];
+    const chosen = typeof data.chosen === 'string' ? data.chosen.trim() : '';
+    const rejected = typeof data.rejected === 'string' ? data.rejected.trim() : '';
+    const last = msgs[msgs.length - 1];
+    if (msgs.length === 0 || last?.role !== 'user' || !chosen || !rejected) {
+      issues.push({ dataset: 'dpo', line, kind: 'invalid', detail: 'Requires messages ending in user plus chosen and rejected.' });
+      continue;
+    }
+    if (chosen === rejected) {
+      issues.push({ dataset: 'dpo', line, kind: 'invalid', detail: 'Chosen and rejected replies are identical.' });
+    }
+    dpoCount += 1;
+
+    const promptKey = getLastUserPromptKey(msgs);
+    if (promptKey && seenDpoPrompts.has(promptKey)) {
+      issues.push({ dataset: 'dpo', line, kind: 'duplicate-prompt', detail: `Duplicate prompt: "${promptKey.slice(0, 60)}"` });
+    } else if (promptKey) {
+      seenDpoPrompts.add(promptKey);
+    }
+
+    const flags = lintTrainingReply(chosen);
+    if (flags.length > 0) {
+      issues.push({ dataset: 'dpo', line, kind: 'lint', detail: `Chosen reply flags: ${flags.join(', ')}` });
+    }
+  }
+
+  return { sftCount, dpoCount, issues };
 }
 
 export async function listGgufAdapters(): Promise<string[]> {

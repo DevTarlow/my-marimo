@@ -163,6 +163,7 @@ npm run typecheck   # Typecheck server/ and web/
 npm test            # Run server and web unit tests
 npm run build       # Build server/dist/ and static web/dist/
 npm run start       # Run the compiled API (node server/dist/index.js)
+npm run training -- --help  # Semi-automated SFT/DPO dataset workbench CLI
 npm run tauri:dev   # Start Vite and launch the Tauri v2 desktop window
 npm run tauri:build # Build web/dist/ and the Tauri v2 desktop binary
 ```
