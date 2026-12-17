@@ -13,6 +13,8 @@ const skills = await import('./skills.js');
 const reminders = await import('./reminders.js');
 const tools = await import('./tools.js');
 const llm = await import('./llm.js');
+const chats = await import('./chats.js');
+const reflection = await import('./reflection.js');
 
 before(async () => {
   await memory.ensureDataDir();
@@ -290,6 +292,26 @@ describe('settings notification sound and volume sanitization', () => {
     assert.equal(custom.useCustomSampling, true);
     assert.equal(custom.samplingOverrides.repetition_penalty, 1.05);
   });
+
+  it('sanitizes growthFeedbackMode and reflectionDetail', () => {
+    const defaults = config.sanitizeSettings({});
+    assert.equal(defaults.growthFeedbackMode, 'review');
+    assert.equal(defaults.reflectionDetail, 'concise');
+
+    const custom = config.sanitizeSettings({
+      growthFeedbackMode: 'auto-summary',
+      reflectionDetail: 'detailed'
+    });
+    assert.equal(custom.growthFeedbackMode, 'auto-summary');
+    assert.equal(custom.reflectionDetail, 'detailed');
+
+    const invalid = config.sanitizeSettings({
+      growthFeedbackMode: 'bogus' as unknown as 'review',
+      reflectionDetail: 'mega' as unknown as 'concise'
+    });
+    assert.equal(invalid.growthFeedbackMode, 'review');
+    assert.equal(invalid.reflectionDetail, 'concise');
+  });
 });
 
 describe('context budget history trimming', () => {
@@ -436,5 +458,87 @@ describe('MCP tool ordering, collision handling, and routing prompt section', ()
     assert.ok(section.includes('`verbose-server` (tools: `ping`):'));
     assert.ok(section.includes('...'));
     assert.equal(section.includes(longInstructions), false);
+  });
+});
+
+describe('persistent chat threads, VOICE.md, and reflection helpers', () => {
+  it('saves, lists, searches, and deletes chat threads under data/chats/', async () => {
+    const saved = await chats.saveChat({
+      id: 'thread-alpha',
+      messages: [
+        { id: 'm1', role: 'user', content: 'Let us design a calm moss desktop jar.' },
+        { id: 'm2', role: 'assistant', content: 'A small glass jar on the corner sounds peaceful.' }
+      ]
+    });
+    assert.equal(saved.id, 'thread-alpha');
+    assert.equal(saved.title, 'Let us design a calm moss desktop jar.');
+
+    const listed = await chats.listChats();
+    assert.ok(listed.some((c) => c.id === 'thread-alpha' && c.messageCount === 2));
+
+    const searchTool = tools.getBuiltinTools().find((t) => t.name === 'search_notes');
+    assert.ok(searchTool);
+    const searchOut = await searchTool.execute({ query: 'glass jar' });
+    assert.ok(searchOut.includes('chat/thread-alpha'));
+
+    const deleted = await chats.deleteChat('thread-alpha');
+    assert.equal(deleted, true);
+    assert.equal(await chats.getChat('thread-alpha'), null);
+  });
+
+  it('writes VOICE.md cues via jot_note, injects them into system prompt, and removes them cleanly', async () => {
+    await memory.writeMemoryFile('VOICE.md', memory.DEFAULT_VOICE_MD);
+    const baselinePrompt = await memory.buildSystemPrompt();
+    assert.equal(baselinePrompt.includes('## How We Talk (VOICE.md)'), false);
+
+    const jotTool = tools.getBuiltinTools().find((t) => t.name === 'jot_note');
+    assert.ok(jotTool);
+    const out = await jotTool.execute({
+      text: 'Keep debugging answers direct without long intros.',
+      target: 'voice'
+    });
+    assert.ok(out.includes('Saved style preference to VOICE.md'));
+
+    const updatedPrompt = await memory.buildSystemPrompt();
+    assert.ok(updatedPrompt.includes('## How We Talk (VOICE.md)'));
+    assert.ok(updatedPrompt.includes('Keep debugging answers direct without long intros.'));
+
+    const removeTool = tools.getBuiltinTools().find((t) => t.name === 'remove_memory');
+    assert.ok(removeTool);
+    const rmOut = await removeTool.execute({ query: 'debugging answers direct', target: 'voice' });
+    assert.ok(rmOut.includes('Removed style preference from VOICE.md'));
+  });
+
+  it('parses fenced JSON or bullet fallbacks and applies/undoes deduplicated reflection updates', async () => {
+    const parsedJson = reflection.parseReflectionResponse(
+      '```json\n{"dailySummary":["Built phase 2"],"memoryFacts":["Uses MiniCPM5-2B"],"voiceCues":["Prefers concise prose"]}\n```'
+    );
+    assert.deepEqual(parsedJson, {
+      dailySummary: ['Built phase 2'],
+      memoryFacts: ['Uses MiniCPM5-2B'],
+      voiceCues: ['Prefers concise prose']
+    });
+
+    const parsedFallback = reflection.parseReflectionResponse('- First bullet\n- Second bullet');
+    assert.deepEqual(parsedFallback.dailySummary, ['First bullet', 'Second bullet']);
+
+    await memory.writeMemoryFile('MEMORY.md', memory.DEFAULT_MEMORY_MD);
+    await memory.writeMemoryFile('VOICE.md', memory.DEFAULT_VOICE_MD);
+
+    const applied = await reflection.applyReflectionSelections({
+      memoryFacts: ['Uses MiniCPM5-2B', 'Uses MiniCPM5-2B'],
+      voiceCues: ['Prefers concise prose']
+    });
+    assert.deepEqual(applied.appliedMemoryFacts, ['Uses MiniCPM5-2B']);
+    assert.deepEqual(applied.appliedVoiceCues, ['Prefers concise prose']);
+    assert.ok((await memory.readMemoryFile('MEMORY.md')).includes('- Uses MiniCPM5-2B'));
+    assert.ok((await memory.readMemoryFile('VOICE.md')).includes('- Prefers concise prose'));
+
+    await reflection.undoReflectionSnapshot({
+      previousMemoryContent: applied.previousMemoryContent,
+      previousVoiceContent: applied.previousVoiceContent
+    });
+    assert.equal(await memory.readMemoryFile('MEMORY.md'), memory.DEFAULT_MEMORY_MD);
+    assert.equal(await memory.readMemoryFile('VOICE.md'), memory.DEFAULT_VOICE_MD);
   });
 });

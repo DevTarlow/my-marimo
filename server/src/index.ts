@@ -1,6 +1,13 @@
 import cors from 'cors';
 import express from 'express';
 import {
+  deleteChat,
+  getChat,
+  listChats,
+  saveChat,
+  type StoredChatMessage
+} from './chats.js';
+import {
   loadMcpConfig,
   loadSettings,
   saveMcpConfig,
@@ -39,6 +46,11 @@ import {
   listDueReminders,
   snoozeReminder
 } from './reminders.js';
+import {
+  applyReflectionSelections,
+  generateReflection,
+  undoReflectionSnapshot
+} from './reflection.js';
 import { formatMcpRoutingSection, getActiveTools, toOpenAiTools } from './tools.js';
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -48,11 +60,11 @@ const app = express();
 app.use(
   cors({
     origin: true,
-    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type']
   })
 );
-app.use(express.json({ limit: '512kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 const mcpManager = new McpManager();
 
@@ -346,6 +358,107 @@ app.post('/api/chat/wrap-up', async (req, res) => {
     const settings = await loadSettings();
     const saved = await wrapUpConversation(messages ?? [], settings);
     res.json({ ok: true, ...saved });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/chats', async (_req, res) => {
+  try {
+    const chats = await listChats();
+    res.json({ chats });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/chats/:id', async (req, res) => {
+  try {
+    const chat = await getChat(req.params.id);
+    if (!chat) {
+      res.status(404).json({ error: 'Chat not found.' });
+      return;
+    }
+    res.json({ chat });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.put('/api/chats/:id', async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as {
+      title?: string;
+      createdAt?: string;
+      reflectedAt?: string;
+      messages?: StoredChatMessage[];
+    };
+    const chat = await saveChat({
+      id: req.params.id,
+      title: body.title,
+      createdAt: body.createdAt,
+      reflectedAt: body.reflectedAt,
+      messages: body.messages ?? []
+    });
+    res.json({ ok: true, chat });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.delete('/api/chats/:id', async (req, res) => {
+  try {
+    const deleted = await deleteChat(req.params.id);
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/chat/reflect', async (req, res) => {
+  try {
+    const { messages, chatId } = (req.body ?? {}) as {
+      messages?: ClientChatMessage[];
+      chatId?: string;
+    };
+    const settings = await loadSettings();
+    const outcome = await generateReflection(messages ?? [], settings);
+    if (chatId) {
+      const existing = await getChat(chatId).catch(() => null);
+      if (existing) {
+        await saveChat({
+          ...existing,
+          reflectedAt: new Date().toISOString()
+        });
+      }
+    }
+    res.json({ ok: true, ...outcome });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/reflection/apply', async (req, res) => {
+  try {
+    const { memoryFacts, voiceCues } = (req.body ?? {}) as {
+      memoryFacts?: string[];
+      voiceCues?: string[];
+    };
+    const applied = await applyReflectionSelections({ memoryFacts, voiceCues });
+    res.json({ ok: true, ...applied });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/reflection/undo', async (req, res) => {
+  try {
+    const { previousMemoryContent, previousVoiceContent } = (req.body ?? {}) as {
+      previousMemoryContent?: string;
+      previousVoiceContent?: string;
+    };
+    await undoReflectionSnapshot({ previousMemoryContent, previousVoiceContent });
+    res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }

@@ -9,7 +9,7 @@
 A calm, 100% local-first desktop companion tuned for **OpenBMB `MiniCPM5-2B`** (and compatible with `MiniCPM5-15B-A2.5B`) on local OpenAI-compatible servers (`LM Studio`, `Ollama`, `llama.cpp`).
 
 - **Zero cloud:** No cloud API keys, no telemetry, no token-cost meters.
-- **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/REMINDERS.md`, and `data/notes/YYYY-MM-DD.md`.
+- **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/VOICE.md`, `data/REMINDERS.md`, and `data/notes/YYYY-MM-DD.md`.
 - **Minimal MCP client:** Supports `tools/list` and `tools/call` over `stdio` and Streamable HTTP, with per-tool checkboxes and `Allow` / `Always allow` / `Deny` confirmation cards.
 - **Sidecar-friendly layout:** Static Vite SPA (`web/dist/`) plus a pure JS/TS Node server (`server/`) that honors `MARIMO_DATA_DIR` for a Tauri v2 sidecar.
 
@@ -34,7 +34,7 @@ npm run dev
 - Frontend: `http://127.0.0.1:5173`
 - Backend API: `http://127.0.0.1:3456`
 
-On first run, `server/` automatically creates `data/` with starter `SOUL.md`, `MEMORY.md`, `REMINDERS.md`, `settings.json`, `mcp.json`, and `notes/`.
+On first run, `server/` automatically creates `data/` with starter `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, `settings.json`, `mcp.json`, `chats/`, and `notes/`.
 
 ### 2. Connect a Local Model
 
@@ -66,7 +66,7 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
-| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, reminder alerts toggle, sound mute, sound & volume. |
+| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 | `data/desktop.json` | `{"shortcut":"CommandOrControl+Shift+M"}` | Tauri desktop shell config (global summon shortcut). |
 
@@ -76,13 +76,15 @@ Everything the bot knows lives in `data/`:
 
 - `SOUL.md`: system persona and behavior rules.
 - `MEMORY.md`: pinned facts.
+- `VOICE.md`: learned communication preferences and how Marimo talks with you.
 - `REMINDERS.md`: Markdown checklist (optional `@YYYY-MM-DD HH:MM` local timestamps trigger in-app banners, a chat reminder message, browser notifications, and a configurable Web Audio alert without waking the model).
 - `reminder-state.json`: tracks already-notified reminder occurrences.
 - `notes/YYYY-MM-DD.md`: daily notes, one file per day.
+- `chats/*.json`: persistent conversation threads (automatically migrated once from browser `localStorage`).
 - `skills/*/SKILL.md`: personal on-demand skills with YAML frontmatter (`name`, `description`). Only a 1-line catalog stays in context; `load_skill` loads full instructions when needed. See `skills.example/` for starter templates.
 - `settings.json`, `mcp.json`, and `desktop.json`: app, MCP, and Tauri desktop shortcut config.
 
-`data/*` is gitignored except `data/mcp.example.json`. Chat history is stored in the browser under the `marimo.chat.history.v1` localStorage key; use **New chat** or **Wrap up & save note** above the composer to reset or summarize a thread into today's daily note. Delete a note or memory file to forget that item. Deleting all of `data/` resets the app: starter Markdown and default JSON regenerate, but notes, pinned facts, and MCP setup are gone.
+`data/*` is gitignored except `data/mcp.example.json`. Conversation threads live in `data/chats/` (with a localStorage cache/fallback in the browser). Use **New chat** (or the Conversations history menu) to switch threads, or **Reflect & save** above the composer to save a daily summary and propose/apply `MEMORY.md` and `VOICE.md` updates according to your **Growth & Learning** preference in Settings. Delete a note, chat, or memory file to forget that item. Deleting all of `data/` resets the app: starter Markdown and default JSON regenerate, but notes, pinned facts, chats, and MCP setup are gone.
 
 ---
 

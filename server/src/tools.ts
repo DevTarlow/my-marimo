@@ -1,11 +1,14 @@
+import { searchChats } from './chats.js';
 import {
   appendDailyNote,
   appendPinnedMemory,
   appendReminder,
+  appendVoiceCue,
   getLocalDateString,
   readMemoryFile,
   removePinnedMemory,
   removeReminder,
+  removeVoiceCue,
   searchMarkdownFiles,
   setReminderCompleted,
   type RemoveEntryResult
@@ -61,17 +64,22 @@ export function getBuiltinTools(): UnifiedTool[] {
       name: 'jot_note',
       displayName: 'jot_note',
       description:
-        "Append a timestamped note to Marimo's local daily Markdown file (notes/YYYY-MM-DD.md), or save a lasting fact to Marimo's MEMORY.md when pinned is true. Local Marimo memory only, not external apps or dashboards.",
+        "Append a timestamped note to Marimo's daily Markdown file (notes/YYYY-MM-DD.md), save a lasting fact to MEMORY.md (pinned=true or target='memory'), or save a communication/style preference to VOICE.md (target='voice'). Local Marimo memory only.",
       inputSchema: {
         type: 'object',
         properties: {
           text: {
             type: 'string',
-            description: 'The note or fact text to save.'
+            description: 'The note, fact, or communication preference text to save.'
           },
           pinned: {
             type: 'boolean',
             description: 'Set true to save a lasting fact into MEMORY.md instead of today’s daily note.'
+          },
+          target: {
+            type: 'string',
+            enum: ['note', 'memory', 'voice'],
+            description: 'Optional destination: "note" (daily note), "memory" (MEMORY.md), or "voice" (VOICE.md).'
           },
           date: {
             type: 'string',
@@ -88,8 +96,13 @@ export function getBuiltinTools(): UnifiedTool[] {
         if (!text) {
           return 'Error: "text" is required.';
         }
+        const target = typeof args.target === 'string' ? args.target.trim().toLowerCase() : '';
         const pinned = Boolean(args.pinned);
-        if (pinned) {
+        if (target === 'voice') {
+          const saved = await appendVoiceCue(text);
+          return `Saved style preference to ${saved.file}: ${saved.entry}`;
+        }
+        if (pinned || target === 'memory') {
           const saved = await appendPinnedMemory(text);
           return `Saved pinned fact to ${saved.file}: ${saved.entry}`;
         }
@@ -100,6 +113,9 @@ export function getBuiltinTools(): UnifiedTool[] {
       getWrittenFile: (resultText) => {
         if (resultText.startsWith('Saved pinned fact to MEMORY.md:')) {
           return 'MEMORY.md';
+        }
+        if (resultText.startsWith('Saved style preference to VOICE.md:')) {
+          return 'VOICE.md';
         }
         const noteMatch = resultText.match(/^Added note to (notes\/[a-zA-Z0-9_.-]+\.md):/);
         return noteMatch ? noteMatch[1] : undefined;
@@ -116,7 +132,7 @@ export function getBuiltinTools(): UnifiedTool[] {
           target: {
             type: 'string',
             description:
-              'What to read: "today", "memory" (MEMORY.md), "reminders" (REMINDERS.md), or a YYYY-MM-DD date.'
+              'What to read: "today", "memory" (MEMORY.md), "voice" (VOICE.md), "reminders" (REMINDERS.md), or a YYYY-MM-DD date.'
           }
         },
         additionalProperties: false
@@ -132,12 +148,14 @@ export function getBuiltinTools(): UnifiedTool[] {
           relPath = `notes/${getLocalDateString()}.md`;
         } else if (lower === 'memory' || lower === 'memory.md') {
           relPath = 'MEMORY.md';
+        } else if (lower === 'voice' || lower === 'voice.md') {
+          relPath = 'VOICE.md';
         } else if (lower === 'reminders' || lower === 'reminders.md') {
           relPath = 'REMINDERS.md';
         } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawTarget)) {
           relPath = `notes/${rawTarget}.md`;
         } else {
-          return `Invalid target "${rawTarget}". Use "today", "memory", "reminders", or YYYY-MM-DD.`;
+          return `Invalid target "${rawTarget}". Use "today", "memory", "voice", "reminders", or YYYY-MM-DD.`;
         }
 
         const content = await readMemoryFile(relPath);
@@ -255,13 +273,19 @@ export function getBuiltinTools(): UnifiedTool[] {
     {
       name: 'remove_memory',
       displayName: 'remove_memory',
-      description: "Remove a pinned fact or preference from Marimo's local MEMORY.md by matching its text.",
+      description:
+        "Remove a pinned fact from MEMORY.md (default) or a learned style preference from VOICE.md (target='voice') by matching its text.",
       inputSchema: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'Text or substring matching the pinned memory entry to remove.'
+            description: 'Text or substring matching the memory or style entry to remove.'
+          },
+          target: {
+            type: 'string',
+            enum: ['memory', 'voice'],
+            description: 'Which file to remove from: "memory" (MEMORY.md, default) or "voice" (VOICE.md).'
           }
         },
         required: ['query'],
@@ -274,17 +298,29 @@ export function getBuiltinTools(): UnifiedTool[] {
         if (!query) {
           return 'Error: "query" is required.';
         }
+        const target = typeof args.target === 'string' ? args.target.trim().toLowerCase() : 'memory';
+        if (target === 'voice') {
+          const result = await removeVoiceCue(query);
+          return formatRemoveResult('style preference', 'style preferences', query, result);
+        }
         const result = await removePinnedMemory(query);
         return formatRemoveResult('pinned memory', 'pinned memories', query, result);
       },
-      getWrittenFile: (resultText) =>
-        resultText.startsWith('Removed pinned memory from MEMORY.md:') ? 'MEMORY.md' : undefined
+      getWrittenFile: (resultText) => {
+        if (resultText.startsWith('Removed pinned memory from MEMORY.md:')) {
+          return 'MEMORY.md';
+        }
+        if (resultText.startsWith('Removed style preference from VOICE.md:')) {
+          return 'VOICE.md';
+        }
+        return undefined;
+      }
     },
     {
       name: 'search_notes',
       displayName: 'search_notes',
       description:
-        "Case-insensitive keyword search across Marimo's local Markdown files (SOUL.md, MEMORY.md, REMINDERS.md, and daily notes). Local Marimo files only, not external apps or dashboards.",
+        "Ranked keyword search across Marimo's local Markdown files (SOUL.md, MEMORY.md, VOICE.md, REMINDERS.md, daily notes) and saved chat threads. Local Marimo files only.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -303,11 +339,21 @@ export function getBuiltinTools(): UnifiedTool[] {
         if (!query) {
           return 'Error: "query" is required.';
         }
-        const matches = await searchMarkdownFiles(query);
-        if (matches.length === 0) {
+        const [mdMatches, chatMatches] = await Promise.all([
+          searchMarkdownFiles(query, 20),
+          searchChats(query, 8)
+        ]);
+        if (mdMatches.length === 0 && chatMatches.length === 0) {
           return `No matches found for "${query}".`;
         }
-        return matches.map((m) => `${m.file}:${m.line}: ${m.text}`).join('\n');
+        const lines: string[] = [];
+        for (const m of mdMatches) {
+          lines.push(`${m.file}:${m.line}: ${m.text}`);
+        }
+        for (const c of chatMatches) {
+          lines.push(`chat/${c.chatId} (${c.title}, ${c.role}): ${c.snippet}`);
+        }
+        return lines.join('\n');
       }
     },
     {

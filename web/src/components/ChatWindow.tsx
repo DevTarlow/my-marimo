@@ -14,7 +14,12 @@ import {
   Wrench,
   X
 } from 'lucide-react';
-import type { AttachedTextFile, LlmStatus, ScheduledReminder } from '../lib/api';
+import type {
+  AttachedTextFile,
+  LlmStatus,
+  ReflectionOutcome,
+  ScheduledReminder
+} from '../lib/api';
 import { AttachTextFileButton, AttachmentPill, readValidatedTextFile } from './FileDropZone';
 import { MarimoOrb } from './MarimoOrb';
 
@@ -72,6 +77,11 @@ interface ChatWindowProps {
   onSnoozeDueReminder: (reminder: ScheduledReminder) => Promise<void>;
   onEnableAlerts: () => Promise<void>;
   onDismissGreeting: () => void;
+  reflectionProposal?: ReflectionOutcome | null;
+  onApplyReflection?: (memoryFacts: string[], voiceCues: string[]) => Promise<void>;
+  onDismissReflection?: () => void;
+  canUndoReflection?: boolean;
+  onUndoReflection?: () => Promise<void>;
 }
 
 function formatTokenCount(tokens: number): string {
@@ -193,7 +203,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onCompleteDueReminder,
   onSnoozeDueReminder,
   onEnableAlerts,
-  onDismissGreeting
+  onDismissGreeting,
+  reflectionProposal = null,
+  onApplyReflection,
+  onDismissReflection,
+  canUndoReflection = false,
+  onUndoReflection
 }) => {
   const [draft, setDraft] = useState('');
   const [dragActive, setDragActive] = useState(false);
@@ -201,6 +216,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [busyReminderId, setBusyReminderId] = useState<string | null>(null);
+  const [selectedFacts, setSelectedFacts] = useState<Record<number, boolean>>({});
+  const [selectedCues, setSelectedCues] = useState<Record<number, boolean>>({});
+  const [editedFacts, setEditedFacts] = useState<Record<number, string>>({});
+  const [editedCues, setEditedCues] = useState<Record<number, string>>({});
+  const [applyingReflection, setApplyingReflection] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -211,6 +231,32 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages, isStreaming]);
+
+  useEffect(() => {
+    if (!reflectionProposal) {
+      setSelectedFacts({});
+      setSelectedCues({});
+      setEditedFacts({});
+      setEditedCues({});
+      return;
+    }
+    const factsSel: Record<number, boolean> = {};
+    const factsText: Record<number, string> = {};
+    reflectionProposal.proposedMemoryFacts.forEach((f, idx) => {
+      factsSel[idx] = true;
+      factsText[idx] = f;
+    });
+    const cuesSel: Record<number, boolean> = {};
+    const cuesText: Record<number, string> = {};
+    reflectionProposal.proposedVoiceCues.forEach((c, idx) => {
+      cuesSel[idx] = true;
+      cuesText[idx] = c;
+    });
+    setSelectedFacts(factsSel);
+    setSelectedCues(cuesSel);
+    setEditedFacts(factsText);
+    setEditedCues(cuesText);
+  }, [reflectionProposal]);
 
   const handleTextareaChange = (val: string) => {
     setDraft(val);
@@ -285,6 +331,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       await action(reminder);
     } finally {
       setBusyReminderId((prev) => (prev === reminder.id ? null : prev));
+    }
+  };
+
+  const handleSaveReflection = async () => {
+    if (!reflectionProposal || !onApplyReflection) return;
+    const facts = reflectionProposal.proposedMemoryFacts
+      .map((orig, idx) => (selectedFacts[idx] ? (editedFacts[idx] ?? orig).trim() : ''))
+      .filter(Boolean);
+    const cues = reflectionProposal.proposedVoiceCues
+      .map((orig, idx) => (selectedCues[idx] ? (editedCues[idx] ?? orig).trim() : ''))
+      .filter(Boolean);
+    setApplyingReflection(true);
+    try {
+      await onApplyReflection(facts, cues);
+    } finally {
+      setApplyingReflection(false);
     }
   };
 
@@ -681,10 +743,108 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       </div>
 
       <div className="composer-wrap">
+        {reflectionProposal &&
+          (reflectionProposal.proposedMemoryFacts.length > 0 ||
+            reflectionProposal.proposedVoiceCues.length > 0) && (
+            <div className="reflection-card" role="region" aria-label="Reflection suggestions">
+              <div className="reflection-card-head">
+                <strong>What Marimo noticed</strong>
+                {reflectionProposal.dailyNoteFile && (
+                  <span className="muted-note">Summary saved to {reflectionProposal.dailyNoteFile}</span>
+                )}
+              </div>
+
+              {reflectionProposal.proposedMemoryFacts.length > 0 && (
+                <div className="reflection-group">
+                  <span className="tool-detail-label">Pinned facts (MEMORY.md)</span>
+                  {reflectionProposal.proposedMemoryFacts.map((fact, idx) => (
+                    <div key={`fact-${idx}`} className="reflection-item">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedFacts[idx])}
+                        onChange={(e) =>
+                          setSelectedFacts((prev) => ({ ...prev, [idx]: e.target.checked }))
+                        }
+                        aria-label={`Include memory fact ${idx + 1}`}
+                      />
+                      <input
+                        className="text-input reflection-input"
+                        value={editedFacts[idx] ?? fact}
+                        onChange={(e) =>
+                          setEditedFacts((prev) => ({ ...prev, [idx]: e.target.value }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {reflectionProposal.proposedVoiceCues.length > 0 && (
+                <div className="reflection-group">
+                  <span className="tool-detail-label">How we talk (VOICE.md)</span>
+                  {reflectionProposal.proposedVoiceCues.map((cue, idx) => (
+                    <div key={`cue-${idx}`} className="reflection-item">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedCues[idx])}
+                        onChange={(e) =>
+                          setSelectedCues((prev) => ({ ...prev, [idx]: e.target.checked }))
+                        }
+                        aria-label={`Include style cue ${idx + 1}`}
+                      />
+                      <input
+                        className="text-input reflection-input"
+                        value={editedCues[idx] ?? cue}
+                        onChange={(e) =>
+                          setEditedCues((prev) => ({ ...prev, [idx]: e.target.value }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="reflection-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={applyingReflection}
+                  onClick={onDismissReflection}
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={applyingReflection}
+                  onClick={() => void handleSaveReflection()}
+                >
+                  {applyingReflection ? 'Saving...' : 'Save selected'}
+                </button>
+              </div>
+            </div>
+          )}
+
         {fileError && <div className="inline-error">{fileError}</div>}
         {chatNotice && (
-          <div className={chatNotice.startsWith('Wrap-up failed:') ? 'inline-error' : 'inline-notice'}>
-            {chatNotice}
+          <div
+            className={
+              chatNotice.startsWith('Wrap-up failed:') || chatNotice.startsWith('Reflection failed:')
+                ? 'inline-error'
+                : 'inline-notice'
+            }
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+          >
+            <span>{chatNotice}</span>
+            {canUndoReflection && onUndoReflection && (
+              <button
+                type="button"
+                className="mini-action-btn"
+                onClick={() => void onUndoReflection()}
+              >
+                Undo
+              </button>
+            )}
           </div>
         )}
 
@@ -721,10 +881,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 className="mini-action-btn"
                 onClick={onWrapUpChat}
                 disabled={isWrappingUp}
-                title="Summarize this thread into today's notes/YYYY-MM-DD.md and start fresh"
+                title="Reflect on this thread, save today's note, and update learned preferences"
               >
                 <BookmarkCheck size={12} />
-                {isWrappingUp ? 'Wrapping up...' : 'Wrap up & save note'}
+                {isWrappingUp ? 'Reflecting...' : 'Reflect & save'}
               </button>
               <button
                 type="button"

@@ -3,10 +3,14 @@ import {
   BookOpen,
   Brain,
   ChevronDown,
+  History,
   ListChecks,
+  MessageCircleHeart,
+  MessageSquarePlus,
   NotebookPen,
   Settings,
-  Sprout
+  Sprout,
+  Trash2
 } from 'lucide-react';
 import { ChatWindow, type ToolCallCardItem, type UiMessage } from './components/ChatWindow';
 import { MarimoOrb, type MarimoOrbState } from './components/MarimoOrb';
@@ -14,20 +18,28 @@ import { MemoryDrawer, todayNotePath } from './components/MemoryDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import {
   abortChatRun,
+  applyReflection,
   completeReminderDirect,
   confirmToolCall,
+  deleteChatThread,
+  getChat,
+  getChats,
   getDueReminders,
   getGreeting,
   getHealth,
   getLlmStatus,
   getSettings,
+  reflectChat,
+  saveChatThread,
   snoozeReminderDirect,
   streamChat,
+  undoReflection,
   updateSettings,
-  wrapUpChat,
   type AppSettings,
   type AttachedTextFile,
+  type ChatThreadSummary,
   type LlmStatus,
+  type ReflectionOutcome,
   type ScheduledReminder
 } from './lib/api';
 import {
@@ -41,6 +53,8 @@ import {
 } from './lib/alerts';
 
 const CHAT_STORAGE_KEY = 'marimo.chat.history.v1';
+const ACTIVE_CHAT_ID_KEY = 'marimo.activeChatId.v1';
+const CHAT_MIGRATED_KEY = 'marimo.chat.migrated.v1';
 const LAST_ACTIVE_STORAGE_KEY = 'marimo.lastActiveAt.v1';
 const IDLE_GAP_MS = 15 * 60 * 1000;
 const DUE_POLL_INTERVAL_MS = 30 * 1000;
@@ -56,6 +70,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
+  growthFeedbackMode: 'review',
+  reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
   muteReminderSound: false,
   notificationSound: 'chime',
@@ -128,6 +144,21 @@ export const App: React.FC = () => {
   const [checkingConnection, setCheckingConnection] = useState(false);
 
   const [messages, setMessages] = useState<UiMessage[]>(loadSavedMessages);
+  const [activeChatId, setActiveChatId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_CHAT_ID_KEY) || makeId();
+    } catch {
+      return makeId();
+    }
+  });
+  const [chatList, setChatList] = useState<ChatThreadSummary[]>([]);
+  const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
+  const [reflectionProposal, setReflectionProposal] = useState<ReflectionOutcome | null>(null);
+  const [reflectionUndo, setReflectionUndo] = useState<{
+    previousMemoryContent?: string;
+    previousVoiceContent?: string;
+  } | null>(null);
+
   const [attachedFile, setAttachedFile] = useState<AttachedTextFile | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isReadingOrTool, setIsReadingOrTool] = useState(false);
@@ -158,6 +189,10 @@ export const App: React.FC = () => {
   settingsRef.current = settings;
   const settingsLoadedRef = useRef(false);
   const memoryMenuRef = useRef<HTMLDivElement | null>(null);
+  const threadsMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeChatIdRef = useRef(activeChatId);
+  activeChatIdRef.current = activeChatId;
+  const chatsBootstrappedRef = useRef(false);
 
   const triggerSettledOrb = useCallback(() => {
     setOrbSettled(true);
@@ -264,6 +299,16 @@ export const App: React.FC = () => {
     }
   }, [settings.endpoint, settings.model]);
 
+  const refreshChatList = useCallback(async () => {
+    try {
+      const resp = await getChats();
+      setChatList(resp.chats);
+      return resp.chats;
+    } catch {
+      return [];
+    }
+  }, []);
+
   useEffect(() => {
     getSettings()
       .then((loaded) => {
@@ -280,6 +325,47 @@ export const App: React.FC = () => {
         refreshConnection();
       });
     refreshHealth();
+
+    // Bootstrap persistent chat threads and migrate legacy localStorage history once.
+    void (async () => {
+      try {
+        const listResp = await getChats();
+        const existingChats = listResp.chats;
+        setChatList(existingChats);
+
+        const migrated = localStorage.getItem(CHAT_MIGRATED_KEY) === '1';
+        const localMessages = loadSavedMessages();
+        const currentId = activeChatIdRef.current;
+
+        if (!migrated && localMessages.length > 0 && !existingChats.some((c) => c.id === currentId)) {
+          await saveChatThread(currentId, { messages: localMessages });
+          localStorage.setItem(CHAT_MIGRATED_KEY, '1');
+          localStorage.setItem(ACTIVE_CHAT_ID_KEY, currentId);
+          await refreshChatList();
+        } else if (existingChats.some((c) => c.id === currentId)) {
+          const loaded = await getChat(currentId);
+          if (loaded?.chat?.messages) {
+            setMessages(loaded.chat.messages);
+          }
+          localStorage.setItem(CHAT_MIGRATED_KEY, '1');
+        } else if (localMessages.length === 0 && existingChats.length > 0) {
+          const latest = existingChats[0];
+          const loaded = await getChat(latest.id);
+          if (loaded?.chat) {
+            setActiveChatId(loaded.chat.id);
+            setMessages(loaded.chat.messages);
+            localStorage.setItem(ACTIVE_CHAT_ID_KEY, loaded.chat.id);
+          }
+          localStorage.setItem(CHAT_MIGRATED_KEY, '1');
+        } else {
+          localStorage.setItem(CHAT_MIGRATED_KEY, '1');
+        }
+      } catch {
+        // backend unavailable; localStorage fallback remains active
+      } finally {
+        chatsBootstrappedRef.current = true;
+      }
+    })();
 
     const now = Date.now();
     let shouldCheckGreeting = messages.length === 0;
@@ -364,6 +450,14 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem(ACTIVE_CHAT_ID_KEY, activeChatId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeChatId]);
+
+  useEffect(() => {
+    try {
       if (messages.length === 0) {
         localStorage.removeItem(CHAT_STORAGE_KEY);
       } else {
@@ -372,20 +466,38 @@ export const App: React.FC = () => {
     } catch {
       // ignore quota/storage errors
     }
-  }, [messages]);
+
+    if (!chatsBootstrappedRef.current || isStreaming || messages.length === 0) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void saveChatThread(activeChatIdRef.current, { messages })
+        .then(() => refreshChatList())
+        .catch(() => {
+          // ignore offline persistence failures
+        });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [messages, isStreaming, refreshChatList]);
 
   useEffect(() => {
-    if (!memoryMenuOpen) return;
+    if (!memoryMenuOpen && !threadsMenuOpen) return;
 
     const handlePointerDown = (e: PointerEvent) => {
       if (memoryMenuRef.current && !memoryMenuRef.current.contains(e.target as Node)) {
         setMemoryMenuOpen(false);
+      }
+      if (threadsMenuRef.current && !threadsMenuRef.current.contains(e.target as Node)) {
+        setThreadsMenuOpen(false);
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMemoryMenuOpen(false);
+        setThreadsMenuOpen(false);
       }
     };
 
@@ -395,7 +507,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [memoryMenuOpen]);
+  }, [memoryMenuOpen, threadsMenuOpen]);
 
   useEffect(() => {
     document.documentElement.setAttribute(
@@ -706,29 +818,142 @@ export const App: React.FC = () => {
 
   const handleNewChat = () => {
     if (isStreaming) return;
+    setThreadsMenuOpen(false);
+    setActiveChatId(makeId());
     setMessages([]);
     setAttachedFile(null);
     setChatNotice(null);
+    setReflectionProposal(null);
+    setReflectionUndo(null);
+  };
+
+  const handleSelectChat = async (chatId: string) => {
+    if (isStreaming) return;
+    setThreadsMenuOpen(false);
+    try {
+      const resp = await getChat(chatId);
+      setActiveChatId(resp.chat.id);
+      setMessages(resp.chat.messages);
+      setAttachedFile(null);
+      setChatNotice(null);
+      setReflectionProposal(null);
+      setReflectionUndo(null);
+    } catch {
+      // ignore load error
+    }
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
+    if (isStreaming) return;
+    try {
+      await deleteChatThread(chatId);
+      const updated = await refreshChatList();
+      if (chatId === activeChatId) {
+        if (updated.length > 0) {
+          await handleSelectChat(updated[0].id);
+        } else {
+          handleNewChat();
+        }
+      }
+    } catch {
+      // ignore delete error
+    }
   };
 
   const handleWrapUpChat = async () => {
     if (isStreaming || isWrappingUp || messages.length === 0) return;
     setIsWrappingUp(true);
     setChatNotice(null);
+    setReflectionUndo(null);
     try {
-      const saved = await wrapUpChat(messages.map((m) => ({ role: m.role, content: m.content })));
-      setMessages([]);
-      setAttachedFile(null);
+      await saveChatThread(activeChatId, { messages }).catch(() => undefined);
+      const outcome = await reflectChat(
+        messages.map((m) => ({ role: m.role, content: m.content })),
+        activeChatId
+      );
       setMemoryRefreshKey((k) => k + 1);
       refreshHealth();
       triggerSettledOrb();
-      setChatNotice(`Saved wrap-up to ${saved.file}`);
-      setTimeout(() => setChatNotice(null), 4500);
+      void refreshChatList();
+
+      const hasProposals =
+        outcome.proposedMemoryFacts.length > 0 || outcome.proposedVoiceCues.length > 0;
+
+      if (outcome.mode === 'review' && hasProposals) {
+        setReflectionProposal(outcome);
+        setChatNotice(
+          outcome.dailyNoteFile
+            ? `Saved daily note to ${outcome.dailyNoteFile}. Review what Marimo noticed below.`
+            : 'Review what Marimo noticed below.'
+        );
+      } else {
+        setReflectionProposal(null);
+        const totalLearned =
+          outcome.appliedMemoryFacts.length + outcome.appliedVoiceCues.length;
+        if (outcome.mode === 'auto-summary' && totalLearned > 0) {
+          setReflectionUndo({
+            previousMemoryContent: outcome.previousMemoryContent,
+            previousVoiceContent: outcome.previousVoiceContent
+          });
+          setChatNotice(
+            `Saved reflection${outcome.dailyNoteFile ? ` to ${outcome.dailyNoteFile}` : ''} and learned ${totalLearned} update${totalLearned === 1 ? '' : 's'}.`
+          );
+        } else if (outcome.mode !== 'quiet') {
+          setChatNotice(
+            outcome.dailyNoteFile
+              ? `Saved reflection to ${outcome.dailyNoteFile}`
+              : 'Reflection saved.'
+          );
+          setTimeout(() => setChatNotice(null), 4500);
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setChatNotice(`Wrap-up failed: ${msg}`);
+      setChatNotice(`Reflection failed: ${msg}`);
     } finally {
       setIsWrappingUp(false);
+    }
+  };
+
+  const handleApplyReflection = async (memoryFacts: string[], voiceCues: string[]) => {
+    try {
+      const applied = await applyReflection(memoryFacts, voiceCues);
+      setReflectionProposal(null);
+      setMemoryRefreshKey((k) => k + 1);
+      refreshHealth();
+      triggerSettledOrb();
+      const total = applied.appliedMemoryFacts.length + applied.appliedVoiceCues.length;
+      if (total > 0) {
+        setReflectionUndo({
+          previousMemoryContent: applied.previousMemoryContent,
+          previousVoiceContent: applied.previousVoiceContent
+        });
+        setChatNotice(`Saved ${total} learned update${total === 1 ? '' : 's'}.`);
+      } else {
+        setChatNotice('Kept daily note only.');
+        setTimeout(() => setChatNotice(null), 3500);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setChatNotice(`Reflection failed: ${msg}`);
+    }
+  };
+
+  const handleUndoReflection = async () => {
+    if (!reflectionUndo) return;
+    try {
+      await undoReflection(
+        reflectionUndo.previousMemoryContent,
+        reflectionUndo.previousVoiceContent
+      );
+      setReflectionUndo(null);
+      setMemoryRefreshKey((k) => k + 1);
+      refreshHealth();
+      setChatNotice('Undid learned memory/voice updates.');
+      setTimeout(() => setChatNotice(null), 3500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setChatNotice(`Reflection failed: ${msg}`);
     }
   };
 
@@ -861,6 +1086,15 @@ export const App: React.FC = () => {
                   type="button"
                   role="menuitem"
                   className="memory-menu-item"
+                  onClick={() => handleOpenMemoryAt('VOICE.md')}
+                >
+                  <MessageCircleHeart size={14} />
+                  <span>How we talk</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="memory-menu-item"
                   onClick={() => handleOpenMemoryAt('REMINDERS.md')}
                 >
                   <ListChecks size={14} />
@@ -878,6 +1112,67 @@ export const App: React.FC = () => {
                   <NotebookPen size={14} />
                   <span>Today&apos;s notes</span>
                 </button>
+              </div>
+            )}
+          </div>
+
+          <div className="memory-menu-wrap" ref={threadsMenuRef}>
+            <button
+              type="button"
+              className={`icon-btn ${threadsMenuOpen ? 'active' : ''}`}
+              onClick={() => {
+                setMemoryMenuOpen(false);
+                setThreadsMenuOpen((v) => !v);
+                void refreshChatList();
+              }}
+              aria-haspopup="menu"
+              aria-expanded={threadsMenuOpen}
+              title="Conversations"
+              aria-label="Conversations"
+            >
+              <History size={15} />
+            </button>
+
+            {threadsMenuOpen && (
+              <div className="memory-menu threads-menu" role="menu" aria-label="Conversations">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="memory-menu-item"
+                  onClick={handleNewChat}
+                  disabled={isStreaming}
+                >
+                  <MessageSquarePlus size={14} />
+                  <span>New conversation</span>
+                </button>
+                {chatList.length > 0 && <div className="menu-divider" />}
+                {chatList.slice(0, 12).map((thread) => (
+                  <div
+                    key={thread.id}
+                    className={`thread-menu-row ${thread.id === activeChatId ? 'active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="thread-menu-select"
+                      onClick={() => void handleSelectChat(thread.id)}
+                      disabled={isStreaming}
+                      title={thread.preview || thread.title}
+                    >
+                      <span className="thread-menu-title">{thread.title}</span>
+                      <span className="thread-menu-meta">{thread.messageCount} msgs</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="thread-menu-delete"
+                      onClick={() => void handleDeleteChat(thread.id)}
+                      disabled={isStreaming}
+                      aria-label={`Delete ${thread.title}`}
+                      title="Delete thread"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -922,6 +1217,11 @@ export const App: React.FC = () => {
         onSnoozeDueReminder={handleSnoozeDueReminder}
         onEnableAlerts={handleEnableAlerts}
         onDismissGreeting={() => setGreeting(null)}
+        reflectionProposal={reflectionProposal}
+        onApplyReflection={handleApplyReflection}
+        onDismissReflection={() => setReflectionProposal(null)}
+        canUndoReflection={Boolean(reflectionUndo)}
+        onUndoReflection={handleUndoReflection}
       />
 
       <MemoryDrawer

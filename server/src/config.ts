@@ -24,6 +24,8 @@ export interface SamplingOverrides {
 }
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
+export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
+export type ReflectionDetailLevel = 'concise' | 'detailed';
 
 export const MIN_CONTEXT_LIMIT_TOKENS = 2048;
 export const DEFAULT_CONTEXT_LIMIT_TOKENS = 8192;
@@ -38,6 +40,8 @@ export interface AppSettings {
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
+  growthFeedbackMode: GrowthFeedbackMode;
+  reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
   muteReminderSound: boolean;
   notificationSound: NotificationSound;
@@ -72,6 +76,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
+  growthFeedbackMode: 'review',
+  reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
   muteReminderSound: false,
   notificationSound: 'chime',
@@ -106,6 +112,20 @@ function sanitizeNotificationVolume(value: unknown): number {
     return Math.round(Math.min(100, Math.max(0, value)));
   }
   return DEFAULT_SETTINGS.notificationVolume;
+}
+
+function sanitizeGrowthFeedbackMode(value: unknown): GrowthFeedbackMode {
+  if (value === 'review' || value === 'auto-summary' || value === 'quiet') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.growthFeedbackMode;
+}
+
+function sanitizeReflectionDetail(value: unknown): ReflectionDetailLevel {
+  if (value === 'concise' || value === 'detailed') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.reflectionDetail;
 }
 
 function sanitizeContextLimitTokens(value: unknown): number {
@@ -164,6 +184,8 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
     useCustomSampling,
     samplingOverrides,
     theme: raw.theme === 'dark-moss' ? 'dark-moss' : 'light',
+    growthFeedbackMode: sanitizeGrowthFeedbackMode(raw.growthFeedbackMode),
+    reflectionDetail: sanitizeReflectionDetail(raw.reflectionDetail),
     reminderAlertsEnabled:
       typeof raw.reminderAlertsEnabled === 'boolean'
         ? raw.reminderAlertsEnabled

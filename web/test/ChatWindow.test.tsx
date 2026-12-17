@@ -179,3 +179,62 @@ describe('ChatWindow soul+memory cost badge', () => {
     assert.ok(!renderChatWindow([]).includes('soul+memory'));
   });
 });
+
+describe('ChatWindow reflection review card', () => {
+  it('renders proposed MEMORY.md and VOICE.md items and undo notice when provided', () => {
+    const html = renderToStaticMarkup(
+      <ChatWindow
+        messages={[{ id: 'u1', role: 'user', content: 'Hello' }]}
+        isStreaming={false}
+        isWrappingUp={false}
+        chatNotice="Saved reflection"
+        greeting={null}
+        dueReminders={[]}
+        notificationPermission="default"
+        estimatedContextTokens={450}
+        contextLimitTokens={8192}
+        llmStatus={{
+          connected: true,
+          endpoint: 'http://127.0.0.1:8080/v1',
+          model: 'MiniCPM5-2B',
+          models: ['MiniCPM5-2B']
+        }}
+        checkingConnection={false}
+        attachedFile={null}
+        onAttachFile={noop}
+        onSendMessage={noop}
+        onResendMessage={noop}
+        onStopStreaming={noop}
+        onNewChat={noop}
+        onWrapUpChat={noop}
+        onConfirmTool={noop}
+        onApplyPreset={noopAsync}
+        onRetryConnection={noop}
+        onOpenMemory={noop}
+        onCompleteDueReminder={noopAsync}
+        onSnoozeDueReminder={noopAsync}
+        onEnableAlerts={noopAsync}
+        onDismissGreeting={noop}
+        canUndoReflection={true}
+        onUndoReflection={noopAsync}
+        reflectionProposal={{
+          ok: true,
+          mode: 'review',
+          dailyNoteFile: 'notes/2026-12-16.md',
+          dailySummary: ['Tested reflection'],
+          proposedMemoryFacts: ['Builds local AI tools'],
+          proposedVoiceCues: ['Likes direct answers'],
+          appliedMemoryFacts: [],
+          appliedVoiceCues: []
+        }}
+      />
+    );
+
+    assert.ok(html.includes('What Marimo noticed'));
+    assert.ok(html.includes('Builds local AI tools'));
+    assert.ok(html.includes('Likes direct answers'));
+    assert.ok(html.includes('Save selected'));
+    assert.ok(html.includes('Undo'));
+    assert.ok(html.includes('Reflect &amp; save'));
+  });
+});

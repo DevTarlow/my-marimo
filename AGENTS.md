@@ -53,11 +53,13 @@ sections and voice; leave untouched prose alone.
 
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
 - `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
+- `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
+- `server/src/chats.ts`: persistent local conversation threads (`data/chats/*.json`) and ranked chat search.
 - `server/src/tools.ts`: built-in memory, skill, and reminder tools, MCP tool exposure.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
 - `server/src/reminders.ts`: `@YYYY-MM-DD HH:MM` due reminder checks, state deduplication, snooze, and grounded greeting.
 - `server/src/mcp.ts`: MCP client manager for stdio and Streamable HTTP.
-- `server/src/memory.ts`: Markdown memory files, daily notes, system prompt.
+- `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, system prompt.
 - `server/src/config.ts`: settings and MCP config types, defaults, sanitizers.
 - `web/src/App.tsx`: SPA shell, state, SSE event handling, due-reminder polling.
 - `web/src/components/`: chat, settings, memory drawer, file drop, orb.

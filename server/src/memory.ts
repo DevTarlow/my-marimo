@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { scoreTextMatch } from './chats.js';
 import { DATA_DIR, NOTES_DIR, SKILLS_DIR } from './config.js';
 import { formatSkillCatalog, listSkills } from './skills.js';
 
@@ -43,12 +44,22 @@ Facts and preferences Marimo should keep in mind across conversations.
 - (Empty for now. Ask Marimo to remember something, or edit this file directly.)
 `;
 
+export const EMPTY_VOICE_PLACEHOLDER =
+  '- (Empty for now. Marimo learns how you like to talk as you chat, or you can edit this file directly.)';
+
+export const DEFAULT_VOICE_MD = `# How We Talk
+
+Communication preferences, pacing, and shared context Marimo has learned with you.
+
+${EMPTY_VOICE_PLACEHOLDER}
+`;
+
 export const DEFAULT_REMINDERS_MD = `# Reminders
 
 - [ ] Say hello to Marimo
 `;
 
-const ROOT_MEMORY_FILES = new Set(['SOUL.md', 'MEMORY.md', 'REMINDERS.md']);
+const ROOT_MEMORY_FILES = new Set(['SOUL.md', 'MEMORY.md', 'VOICE.md', 'REMINDERS.md']);
 
 export function getLocalDateString(date = new Date()): string {
   const year = date.getFullYear();
@@ -72,6 +83,7 @@ export async function ensureDataDir(): Promise<void> {
   const starters: Array<[string, string]> = [
     ['SOUL.md', DEFAULT_SOUL_MD],
     ['MEMORY.md', DEFAULT_MEMORY_MD],
+    ['VOICE.md', DEFAULT_VOICE_MD],
     ['REMINDERS.md', DEFAULT_REMINDERS_MD]
   ];
 
@@ -112,6 +124,7 @@ export async function listMemoryFiles(): Promise<MemoryFileEntry[]> {
   const entries: MemoryFileEntry[] = [
     { path: 'SOUL.md', label: 'SOUL.md', kind: 'core' },
     { path: 'MEMORY.md', label: 'MEMORY.md', kind: 'core' },
+    { path: 'VOICE.md', label: 'VOICE.md', kind: 'core' },
     { path: 'REMINDERS.md', label: 'REMINDERS.md', kind: 'core' }
   ];
 
@@ -197,6 +210,19 @@ export async function appendPinnedMemory(fact: string): Promise<{ file: string; 
   const prefix = cleaned.endsWith('\n') || cleaned === '' ? cleaned : `${cleaned}\n`;
   await writeMemoryFile('MEMORY.md', `${prefix}${line}\n`);
   return { file: 'MEMORY.md', entry: line };
+}
+
+export async function appendVoiceCue(cue: string): Promise<{ file: string; entry: string }> {
+  await ensureDataDir();
+  const existing = await readMemoryFile('VOICE.md');
+  const cleaned = existing.replace(
+    /^- \(Empty for now\. Marimo learns how you like to talk as you chat, or you can edit this file directly\.\)\r?\n?/m,
+    ''
+  );
+  const line = `- ${cue.trim()}`;
+  const prefix = cleaned.endsWith('\n') || cleaned === '' ? cleaned : `${cleaned}\n`;
+  await writeMemoryFile('VOICE.md', `${prefix}${line}\n`);
+  return { file: 'VOICE.md', entry: line };
 }
 
 export async function appendReminder(task: string, due?: string): Promise<{ file: string; entry: string }> {
@@ -317,7 +343,7 @@ function parseReminderLine(line: string): { body: string; checked?: boolean } | 
 
 function parseMemoryBulletLine(line: string): { body: string } | null {
   const trimmed = line.trim();
-  if (!trimmed || trimmed === EMPTY_MEMORY_PLACEHOLDER) {
+  if (!trimmed || trimmed === EMPTY_MEMORY_PLACEHOLDER || trimmed === EMPTY_VOICE_PLACEHOLDER) {
     return null;
   }
   const bullet = line.match(/^\s*-\s+(.+)$/);
@@ -380,7 +406,7 @@ export type RemoveEntryResult =
   | { status: 'ambiguous'; file: string; matches: string[] };
 
 async function removeEntryFromFile(
-  file: 'REMINDERS.md' | 'MEMORY.md',
+  file: 'REMINDERS.md' | 'MEMORY.md' | 'VOICE.md',
   query: string,
   parseLine: (line: string) => { body: string; checked?: boolean } | null,
   onAfterRemove?: (lines: string[]) => string
@@ -453,39 +479,61 @@ export function removePinnedMemory(query: string): Promise<RemoveEntryResult> {
   });
 }
 
+export function removeVoiceCue(query: string): Promise<RemoveEntryResult> {
+  return removeEntryFromFile('VOICE.md', query, parseMemoryBulletLine, (lines) => {
+    const hasRemainingEntries = lines.some((line) => parseMemoryBulletLine(line) !== null);
+    const nextContent = serializeLines(lines);
+    if (hasRemainingEntries) {
+      return nextContent;
+    }
+    return nextContent
+      ? `${nextContent.trimEnd()}\n\n${EMPTY_VOICE_PLACEHOLDER}\n`
+      : DEFAULT_VOICE_MD;
+  });
+}
+
 export interface SearchMatch {
   file: string;
   line: number;
   text: string;
+  score?: number;
 }
 
 export async function searchMarkdownFiles(query: string, maxMatches = 30): Promise<SearchMatch[]> {
   await ensureDataDir();
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   if (!needle) {
     return [];
   }
 
   const files = await listMemoryFiles();
-  const matches: SearchMatch[] = [];
+  const scoredMatches: Array<SearchMatch & { score: number }> = [];
 
   for (const entry of files) {
-    if (matches.length >= maxMatches) break;
     const content = await readMemoryFile(entry.path);
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].toLowerCase().includes(needle)) {
-        matches.push({
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const score = scoreTextMatch(trimmed, needle);
+      if (score > 0) {
+        scoredMatches.push({
           file: entry.path,
           line: i + 1,
-          text: lines[i].trim()
+          text: trimmed,
+          score
         });
-        if (matches.length >= maxMatches) break;
       }
     }
   }
 
-  return matches;
+  scoredMatches.sort((a, b) => b.score - a.score);
+  return scoredMatches.slice(0, maxMatches);
+}
+
+function hasCustomVoiceContent(voice: string): boolean {
+  const trimmed = voice.trim();
+  return Boolean(trimmed && trimmed !== DEFAULT_VOICE_MD.trim() && !trimmed.includes(EMPTY_VOICE_PLACEHOLDER));
 }
 
 export interface BuildSystemPromptOptions {
@@ -494,9 +542,10 @@ export interface BuildSystemPromptOptions {
 
 export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}): Promise<string> {
   await ensureDataDir();
-  const [soul, memory, skills] = await Promise.all([
+  const [soul, memory, voice, skills] = await Promise.all([
     readMemoryFile('SOUL.md'),
     readMemoryFile('MEMORY.md'),
+    readMemoryFile('VOICE.md'),
     listSkills()
   ]);
 
@@ -514,6 +563,10 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
     memory.trim() || '(No pinned facts yet.)'
   ];
 
+  if (hasCustomVoiceContent(voice)) {
+    sections.push('', '## How We Talk (VOICE.md)', voice.trim());
+  }
+
   if (skillCatalog) {
     sections.push('', skillCatalog);
   }
@@ -526,11 +579,13 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
   return sections.join('\n');
 }
 
-/** Rough token cost of the two files that ride in every turn, using the meter's 4-chars-per-token math. */
+/** Rough token cost of the core persona/memory files that ride in every turn, using 4-chars-per-token math. */
 export async function estimateCorePromptTokens(): Promise<number> {
-  const [soul, memory] = await Promise.all([
+  const [soul, memory, voice] = await Promise.all([
     readMemoryFile('SOUL.md'),
-    readMemoryFile('MEMORY.md')
+    readMemoryFile('MEMORY.md'),
+    readMemoryFile('VOICE.md')
   ]);
-  return Math.ceil((soul.trim().length + memory.trim().length) / 4);
+  const voiceLen = hasCustomVoiceContent(voice) ? voice.trim().length : 0;
+  return Math.ceil((soul.trim().length + memory.trim().length + voiceLen) / 4);
 }

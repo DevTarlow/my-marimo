@@ -244,6 +244,84 @@ select {
   color: var(--text);
 }
 
+.icon-btn.active {
+  background: var(--moss-soft);
+  border-color: var(--moss);
+  color: var(--moss);
+}
+
+.threads-menu {
+  width: 260px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 2px;
+}
+
+.thread-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.thread-menu-row.active {
+  background: var(--surface-tint);
+}
+
+.thread-menu-select {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 5px 7px;
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.thread-menu-select:hover {
+  background: var(--surface-muted);
+}
+
+.thread-menu-title {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-menu-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.thread-menu-delete {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.thread-menu-delete:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 /* Marimo Orb */
 .marimo-orb {
   position: relative;
@@ -1064,6 +1142,50 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 10px;
+}
+
+.reflection-card {
+  background: var(--surface);
+  border: 1px solid var(--moss);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.reflection-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.reflection-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.reflection-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.reflection-input {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.reflection-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .composer-meta-bar {

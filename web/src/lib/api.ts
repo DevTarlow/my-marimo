@@ -26,6 +26,8 @@ export interface SamplingOverrides {
 }
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
+export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
+export type ReflectionDetailLevel = 'concise' | 'detailed';
 
 export interface AppSettings {
   endpoint: string;
@@ -36,6 +38,8 @@ export interface AppSettings {
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
+  growthFeedbackMode: GrowthFeedbackMode;
+  reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
   muteReminderSound: boolean;
   notificationSound: NotificationSound;
@@ -336,6 +340,122 @@ export function wrapUpChat(
       body: JSON.stringify({ messages })
     }
   );
+}
+
+export interface StoredChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thinking?: string;
+  attachmentName?: string;
+  toolCalls?: Array<{
+    toolCallId: string;
+    runId?: string;
+    toolName: string;
+    serverName?: string;
+    source?: 'builtin' | 'mcp';
+    arguments: Record<string, unknown>;
+    status: 'pending_confirm' | 'running' | 'completed' | 'denied' | 'error';
+    result?: string;
+  }>;
+  savedFiles?: string[];
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  reflectedAt?: string;
+  messages: StoredChatMessage[];
+}
+
+export interface ChatThreadSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  reflectedAt?: string;
+  messageCount: number;
+  preview: string;
+}
+
+export function getChats(): Promise<{ chats: ChatThreadSummary[] }> {
+  return requestJson<{ chats: ChatThreadSummary[] }>('/api/chats');
+}
+
+export function getChat(id: string): Promise<{ chat: ChatThread }> {
+  return requestJson<{ chat: ChatThread }>(`/api/chats/${encodeURIComponent(id)}`);
+}
+
+export function saveChatThread(
+  id: string,
+  payload: {
+    title?: string;
+    createdAt?: string;
+    reflectedAt?: string;
+    messages: StoredChatMessage[];
+  }
+): Promise<{ ok: boolean; chat: ChatThread }> {
+  return requestJson<{ ok: boolean; chat: ChatThread }>(`/api/chats/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export function deleteChatThread(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+  return requestJson<{ ok: boolean; deleted: boolean }>(`/api/chats/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+}
+
+export interface ReflectionOutcome {
+  ok: boolean;
+  mode: GrowthFeedbackMode;
+  dailyNoteFile?: string;
+  dailySummary: string[];
+  proposedMemoryFacts: string[];
+  proposedVoiceCues: string[];
+  appliedMemoryFacts: string[];
+  appliedVoiceCues: string[];
+  previousMemoryContent?: string;
+  previousVoiceContent?: string;
+}
+
+export function reflectChat(
+  messages: ChatTurnMessage[],
+  chatId?: string
+): Promise<ReflectionOutcome> {
+  return requestJson<ReflectionOutcome>('/api/chat/reflect', {
+    method: 'POST',
+    body: JSON.stringify({ messages, chatId })
+  });
+}
+
+export function applyReflection(
+  memoryFacts: string[],
+  voiceCues: string[]
+): Promise<{
+  ok: boolean;
+  appliedMemoryFacts: string[];
+  appliedVoiceCues: string[];
+  previousMemoryContent: string;
+  previousVoiceContent: string;
+}> {
+  return requestJson('/api/reflection/apply', {
+    method: 'POST',
+    body: JSON.stringify({ memoryFacts, voiceCues })
+  });
+}
+
+export function undoReflection(
+  previousMemoryContent?: string,
+  previousVoiceContent?: string
+): Promise<{ ok: boolean }> {
+  return requestJson('/api/reflection/undo', {
+    method: 'POST',
+    body: JSON.stringify({ previousMemoryContent, previousVoiceContent })
+  });
 }
 
 export async function streamChat(

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { listChats } from './chats.js';
 import { DATA_DIR } from './config.js';
 import {
   ensureDataDir,
@@ -272,9 +273,10 @@ export async function buildGroundedGreeting(now = new Date()): Promise<{
   const yesterdayStr = getLocalDateString(yesterday);
   const yesterdayRelPath = `notes/${yesterdayStr}.md`;
 
-  const [remindersContent, yesterdayContent] = await Promise.all([
+  const [remindersContent, yesterdayContent, chats] = await Promise.all([
     readMemoryFile('REMINDERS.md'),
-    readMemoryFile(yesterdayRelPath)
+    readMemoryFile(yesterdayRelPath),
+    listChats()
   ]);
 
   const scheduled = parseScheduledReminders(remindersContent);
@@ -297,6 +299,8 @@ export async function buildGroundedGreeting(now = new Date()): Promise<{
 
   if (yesterdaySummary) {
     parts.push(`Yesterday (${yesterdayStr}): ${yesterdaySummary}.`);
+  } else if (chats.length > 0 && chats[0].messageCount > 0 && chats[0].title !== 'New conversation') {
+    parts.push(`Last thread: "${chats[0].title}".`);
   }
 
   return {

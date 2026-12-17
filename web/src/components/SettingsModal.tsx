@@ -7,10 +7,12 @@ import {
   saveMcpConfig,
   updateSettings,
   type AppSettings,
+  type GrowthFeedbackMode,
   type LlmStatus,
   type McpServerConfig,
   type McpStateResponse,
-  type NotificationSound
+  type NotificationSound,
+  type ReflectionDetailLevel
 } from '../lib/api';
 import { previewReminderSound } from '../lib/alerts';
 
@@ -48,6 +50,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [enableThinking, setEnableThinking] = useState(settings.enableThinking);
   const [noThinkPrefill, setNoThinkPrefill] = useState(settings.noThinkPrefill);
   const [theme, setTheme] = useState<'light' | 'dark-moss'>(settings.theme);
+  const [growthFeedbackMode, setGrowthFeedbackMode] = useState<GrowthFeedbackMode>(
+    settings.growthFeedbackMode
+  );
+  const [reflectionDetail, setReflectionDetail] = useState<ReflectionDetailLevel>(
+    settings.reflectionDetail
+  );
   const [reminderAlertsEnabled, setReminderAlertsEnabled] = useState(settings.reminderAlertsEnabled);
   const [muteReminderSound, setMuteReminderSound] = useState(settings.muteReminderSound);
   const [notificationSound, setNotificationSound] = useState<NotificationSound>(
@@ -106,6 +114,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setEnableThinking(settings.enableThinking);
     setNoThinkPrefill(settings.noThinkPrefill);
     setTheme(settings.theme);
+    setGrowthFeedbackMode(settings.growthFeedbackMode);
+    setReflectionDetail(settings.reflectionDetail);
     setReminderAlertsEnabled(settings.reminderAlertsEnabled);
     setMuteReminderSound(settings.muteReminderSound);
     setNotificationSound(settings.notificationSound);
@@ -178,6 +188,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       enableThinking,
       noThinkPrefill,
       theme,
+      growthFeedbackMode,
+      reflectionDetail,
       useCustomSampling,
       samplingOverrides
     };
@@ -187,6 +199,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTheme(nextTheme);
     try {
       const updated = await updateSettings({ theme: nextTheme });
+      onSettingsUpdated(updated);
+    } catch {
+      // keep optimistic selection if save fails
+    }
+  };
+
+  const handleGrowthUpdate = async (
+    patch: Partial<Pick<AppSettings, 'growthFeedbackMode' | 'reflectionDetail'>>
+  ) => {
+    if (patch.growthFeedbackMode !== undefined) {
+      setGrowthFeedbackMode(patch.growthFeedbackMode);
+    }
+    if (patch.reflectionDetail !== undefined) {
+      setReflectionDetail(patch.reflectionDetail);
+    }
+    try {
+      const updated = await updateSettings(patch);
       onSettingsUpdated(updated);
     } catch {
       // keep optimistic selection if save fails
@@ -606,6 +635,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span className="theme-swatch dark-moss" />
                   <span>Dark Moss</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Growth & Memory Learning */}
+          <div className="section-card">
+            <div className="section-title-row">
+              <h4>Growth &amp; Learning</h4>
+            </div>
+            <p className="muted-note">
+              Control how Marimo saves learned facts (<code>MEMORY.md</code>) and how you prefer
+              to talk (<code>VOICE.md</code>) after conversations.
+            </p>
+            <div className="grid-2">
+              <div className="field-group">
+                <label htmlFor="growth-feedback-select">Learning updates</label>
+                <select
+                  id="growth-feedback-select"
+                  className="text-input"
+                  value={growthFeedbackMode}
+                  onChange={(e) =>
+                    void handleGrowthUpdate({
+                      growthFeedbackMode: e.target.value as GrowthFeedbackMode
+                    })
+                  }
+                >
+                  <option value="review">Ask before saving (review card)</option>
+                  <option value="auto-summary">Auto-save with brief notice + Undo</option>
+                  <option value="quiet">Auto-save quietly</option>
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="reflection-detail-select">Reflection detail</label>
+                <select
+                  id="reflection-detail-select"
+                  className="text-input"
+                  value={reflectionDetail}
+                  onChange={(e) =>
+                    void handleGrowthUpdate({
+                      reflectionDetail: e.target.value as ReflectionDetailLevel
+                    })
+                  }
+                >
+                  <option value="concise">Concise (short bullets)</option>
+                  <option value="detailed">Detailed (richer specifics)</option>
+                </select>
               </div>
             </div>
           </div>
