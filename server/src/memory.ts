@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { scoreTextMatch } from './chats.js';
+import { listChats, scoreTextMatch } from './chats.js';
 import { DATA_DIR, NOTES_DIR, SKILLS_DIR } from './config.js';
 import { formatSkillCatalog, listSkills } from './skills.js';
 
@@ -588,4 +588,57 @@ export async function estimateCorePromptTokens(): Promise<number> {
   ]);
   const voiceLen = hasCustomVoiceContent(voice) ? voice.trim().length : 0;
   return Math.ceil((soul.trim().length + memory.trim().length + voiceLen) / 4);
+}
+
+export interface CompanionStats {
+  totalNotes: number;
+  totalChats: number;
+  memoryFactsCount: number;
+  voiceCuesCount: number;
+  daysActive: number;
+}
+
+export async function getCompanionStats(): Promise<CompanionStats> {
+  await ensureDataDir();
+  const [files, chats, memoryContent, voiceContent] = await Promise.all([
+    listMemoryFiles(),
+    listChats(),
+    readMemoryFile('MEMORY.md'),
+    readMemoryFile('VOICE.md')
+  ]);
+
+  const noteFiles = files.filter((f) => f.kind === 'note');
+  const memoryFactsCount = memoryContent
+    .split(/\r?\n/)
+    .filter((line) => parseMemoryBulletLine(line) !== null).length;
+  const voiceCuesCount = voiceContent
+    .split(/\r?\n/)
+    .filter((line) => parseMemoryBulletLine(line) !== null).length;
+
+  const timestamps: number[] = [];
+  for (const note of noteFiles) {
+    const match = note.label.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      timestamps.push(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime());
+    }
+  }
+  for (const chat of chats) {
+    const ms = Date.parse(chat.createdAt);
+    if (Number.isFinite(ms)) timestamps.push(ms);
+  }
+
+  let daysActive = 0;
+  if (timestamps.length > 0) {
+    const earliest = Math.min(...timestamps);
+    const diffDays = Math.floor((Date.now() - earliest) / (24 * 60 * 60 * 1000));
+    daysActive = Math.max(1, diffDays + 1);
+  }
+
+  return {
+    totalNotes: noteFiles.length,
+    totalChats: chats.length,
+    memoryFactsCount,
+    voiceCuesCount,
+    daysActive
+  };
 }

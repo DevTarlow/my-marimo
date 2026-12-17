@@ -149,6 +149,17 @@ export function syncTrayDueCount(count: number): void {
   void invokeTauriCommand('set_tray_due_count', { count });
 }
 
+export function setDesktopAlwaysOnTop(enabled: boolean): void {
+  void invokeTauriCommand('set_always_on_top', { enabled });
+}
+
+export function setDesktopMiniJarMode(enabled: boolean, restoreAlwaysOnTop: boolean): void {
+  void invokeTauriCommand('set_mini_jar_mode', {
+    enabled,
+    restoreAlwaysOnTop
+  });
+}
+
 export function showDueNotifications(
   items: ScheduledReminder[],
   onSelect?: () => void

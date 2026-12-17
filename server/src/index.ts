@@ -33,6 +33,7 @@ import {
   clearCompletedReminders,
   ensureDataDir,
   estimateCorePromptTokens,
+  getCompanionStats,
   isDefaultSoulContent,
   listMemoryFiles,
   readMemoryFile,
@@ -216,6 +217,15 @@ app.get('/api/greeting', async (_req, res) => {
   try {
     const result = await buildGroundedGreeting();
     res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/companion/stats', async (_req, res) => {
+  try {
+    const stats = await getCompanionStats();
+    res.json(stats);
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }

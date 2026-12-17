@@ -7,7 +7,10 @@ import {
   ListChecks,
   MessageCircleHeart,
   MessageSquarePlus,
+  Minimize2,
   NotebookPen,
+  Pin,
+  PinOff,
   Settings,
   Sprout,
   Trash2
@@ -15,6 +18,7 @@ import {
 import { ChatWindow, type ToolCallCardItem, type UiMessage } from './components/ChatWindow';
 import { MarimoOrb, type MarimoOrbState } from './components/MarimoOrb';
 import { MemoryDrawer, todayNotePath } from './components/MemoryDrawer';
+import { MiniJarView, getTimeOfDayMood, type TimeOfDayMood } from './components/MiniJarView';
 import { SettingsModal } from './components/SettingsModal';
 import {
   abortChatRun,
@@ -24,6 +28,7 @@ import {
   deleteChatThread,
   getChat,
   getChats,
+  getCompanionStats,
   getDueReminders,
   getGreeting,
   getHealth,
@@ -38,6 +43,7 @@ import {
   type AppSettings,
   type AttachedTextFile,
   type ChatThreadSummary,
+  type CompanionStats,
   type LlmStatus,
   type ReflectionOutcome,
   type ScheduledReminder
@@ -47,6 +53,8 @@ import {
   getNotificationPermission,
   playReminderChime,
   requestNotificationPermission,
+  setDesktopAlwaysOnTop,
+  setDesktopMiniJarMode,
   showDueNotifications,
   syncTrayDueCount,
   unlockAudio
@@ -70,6 +78,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
+  alwaysOnTop: false,
   growthFeedbackMode: 'review',
   reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
@@ -173,6 +182,9 @@ export const App: React.FC = () => {
   const [memoryInitialPath, setMemoryInitialPath] = useState('MEMORY.md');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [orbSettled, setOrbSettled] = useState(false);
+  const [miniJarMode, setMiniJarMode] = useState(false);
+  const [companionStats, setCompanionStats] = useState<CompanionStats | null>(null);
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDayMood>(() => getTimeOfDayMood());
   const [dueReminders, setDueReminders] = useState<ScheduledReminder[]>([]);
   const [greeting, setGreeting] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<
@@ -269,12 +281,18 @@ export const App: React.FC = () => {
 
   const refreshHealth = useCallback(async () => {
     try {
-      const health = await getHealth();
+      const [health, stats] = await Promise.all([
+        getHealth(),
+        getCompanionStats().catch(() => null)
+      ]);
       if (typeof health.promptOverheadTokens === 'number' && health.promptOverheadTokens > 0) {
         setPromptOverheadTokens(health.promptOverheadTokens);
       }
       if (typeof health.corePromptTokens === 'number') {
         setCorePromptTokens(health.corePromptTokens);
+      }
+      if (stats) {
+        setCompanionStats(stats);
       }
     } catch {
       // ignore if server unavailable
@@ -315,6 +333,9 @@ export const App: React.FC = () => {
         settingsLoadedRef.current = true;
         settingsRef.current = loaded;
         setSettings(loaded);
+        if (loaded.alwaysOnTop) {
+          setDesktopAlwaysOnTop(true);
+        }
         if (loaded.reminderAlertsEnabled) {
           void pollDueReminders();
         }
@@ -515,6 +536,73 @@ export const App: React.FC = () => {
       settings.theme === 'dark-moss' ? 'dark-moss' : 'light'
     );
   }, [settings.theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-mini-jar', miniJarMode ? 'true' : 'false');
+    return () => {
+      document.documentElement.removeAttribute('data-mini-jar');
+    };
+  }, [miniJarMode]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setTimeOfDay(getTimeOfDayMood());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const internal = window.__TAURI_INTERNALS__ as
+      | { transformCallback?: unknown }
+      | undefined;
+    void internal;
+    // Listen for tray "Toggle Mini Jar" event when running inside Tauri v2
+    let unlisten: (() => void) | undefined;
+    const tauriEvent = (
+      window as unknown as {
+        __TAURI__?: {
+          event?: {
+            listen?: (ev: string, cb: () => void) => Promise<() => void>;
+          };
+        };
+      }
+    ).__TAURI__?.event;
+    if (tauriEvent?.listen) {
+      void tauriEvent
+        .listen('marimo://toggle-mini-jar', () => {
+          setMiniJarMode((prev) => {
+            const next = !prev;
+            setDesktopMiniJarMode(next, settingsRef.current.alwaysOnTop);
+            return next;
+          });
+        })
+        .then((fn) => {
+          unlisten = fn;
+        });
+    }
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const handleToggleAlwaysOnTop = async () => {
+    const nextVal = !settings.alwaysOnTop;
+    setSettings((prev) => ({ ...prev, alwaysOnTop: nextVal }));
+    setDesktopAlwaysOnTop(nextVal);
+    try {
+      const saved = await updateSettings({ alwaysOnTop: nextVal });
+      setSettings(saved);
+    } catch {
+      // keep optimistic UI state if offline
+    }
+  };
+
+  const handleToggleMiniJar = (next: boolean) => {
+    setMemoryMenuOpen(false);
+    setThreadsMenuOpen(false);
+    setMiniJarMode(next);
+    setDesktopMiniJarMode(next, settingsRef.current.alwaysOnTop);
+  };
 
   const handleToggleThinking = async () => {
     const nextVal = !settings.enableThinking;
@@ -1015,11 +1103,35 @@ export const App: React.FC = () => {
   const statusDotClass =
     llmStatus === null ? '' : llmStatus.connected ? 'connected' : 'disconnected';
 
+  const milestoneSuffix = companionStats
+    ? companionStats.daysActive > 0
+      ? `Day ${companionStats.daysActive} · ${companionStats.totalNotes} notes · ${companionStats.memoryFactsCount} pinned`
+      : `${companionStats.memoryFactsCount} pinned`
+    : undefined;
+
+  if (miniJarMode) {
+    return (
+      <MiniJarView
+        orbState={orbState}
+        dueCount={dueReminders.length}
+        connected={llmStatus === null ? true : llmStatus.connected}
+        stats={companionStats}
+        timeOfDay={timeOfDay}
+        onExpand={() => handleToggleMiniJar(false)}
+      />
+    );
+  }
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell time-${timeOfDay}`}>
       <header className="topbar">
         <div className="brand">
-          <MarimoOrb state={orbState} hasDue={dueReminders.length > 0} size={38} />
+          <MarimoOrb
+            state={orbState}
+            hasDue={dueReminders.length > 0}
+            size={38}
+            titleSuffix={milestoneSuffix}
+          />
           <div className="brand-meta">
             <div className="brand-title-row">
               <span className="brand-title">My Marimo</span>
@@ -1176,6 +1288,26 @@ export const App: React.FC = () => {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            className={`icon-btn ${settings.alwaysOnTop ? 'active' : ''}`}
+            onClick={() => void handleToggleAlwaysOnTop()}
+            title={settings.alwaysOnTop ? 'Unpin from top' : 'Pin always on top'}
+            aria-label={settings.alwaysOnTop ? 'Unpin from top' : 'Pin always on top'}
+          >
+            {settings.alwaysOnTop ? <Pin size={14} /> : <PinOff size={14} />}
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => handleToggleMiniJar(true)}
+            title="Float as Mini Marimo Jar"
+            aria-label="Float as Mini Marimo Jar"
+          >
+            <Minimize2 size={14} />
+          </button>
 
           <button
             type="button"

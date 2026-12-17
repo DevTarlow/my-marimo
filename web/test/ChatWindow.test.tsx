@@ -13,6 +13,8 @@ import {
   type ToolCallCardItem,
   type UiMessage
 } from '../src/components/ChatWindow';
+import { MarimoOrb } from '../src/components/MarimoOrb';
+import { getTimeOfDayMood, MiniJarView } from '../src/components/MiniJarView';
 
 const noop = () => {};
 const noopAsync = async () => {};
@@ -236,5 +238,36 @@ describe('ChatWindow reflection review card', () => {
     assert.ok(html.includes('Save selected'));
     assert.ok(html.includes('Undo'));
     assert.ok(html.includes('Reflect &amp; save'));
+  });
+});
+
+describe('MarimoOrb expressive emotes and MiniJarView', () => {
+  it('renders interactive orb emotes and MiniJarView glass habitat with due badge', () => {
+    const happyOrb = renderToStaticMarkup(
+      <MarimoOrb state="idle" emote="happy" size={64} titleSuffix="Day 3" />
+    );
+    assert.ok(happyOrb.includes('emote-happy'));
+    assert.ok(happyOrb.includes('marimo-pearls'));
+    assert.ok(happyOrb.includes('Day 3'));
+
+    assert.equal(getTimeOfDayMood(new Date(2026, 11, 16, 8, 0)), 'morning');
+    assert.equal(getTimeOfDayMood(new Date(2026, 11, 16, 14, 0)), 'day');
+    assert.equal(getTimeOfDayMood(new Date(2026, 11, 16, 19, 0)), 'evening');
+    assert.equal(getTimeOfDayMood(new Date(2026, 11, 16, 23, 0)), 'night');
+
+    const jarHtml = renderToStaticMarkup(
+      <MiniJarView
+        orbState="idle"
+        dueCount={2}
+        connected={true}
+        stats={{ totalNotes: 3, totalChats: 2, memoryFactsCount: 4, voiceCuesCount: 1, daysActive: 5 }}
+        timeOfDay="evening"
+        onExpand={noop}
+      />
+    );
+    assert.ok(jarHtml.includes('mini-jar-glass'));
+    assert.ok(jarHtml.includes('time-evening'));
+    assert.ok(jarHtml.includes('2 reminders due'));
+    assert.ok(jarHtml.includes('Day 5'));
   });
 });

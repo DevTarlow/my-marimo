@@ -40,6 +40,7 @@ export interface AppSettings {
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
+  alwaysOnTop: boolean;
   growthFeedbackMode: GrowthFeedbackMode;
   reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
+  alwaysOnTop: false,
   growthFeedbackMode: 'review',
   reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
@@ -184,6 +186,8 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
     useCustomSampling,
     samplingOverrides,
     theme: raw.theme === 'dark-moss' ? 'dark-moss' : 'light',
+    alwaysOnTop:
+      typeof raw.alwaysOnTop === 'boolean' ? raw.alwaysOnTop : DEFAULT_SETTINGS.alwaysOnTop,
     growthFeedbackMode: sanitizeGrowthFeedbackMode(raw.growthFeedbackMode),
     reflectionDetail: sanitizeReflectionDetail(raw.reflectionDetail),
     reminderAlertsEnabled:

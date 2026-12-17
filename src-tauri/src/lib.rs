@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, RunEvent, Runtime, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::server::{
@@ -253,10 +253,38 @@ fn set_tray_due_count(app: AppHandle, count: usize) {
     update_tray_due_state(&app, count);
 }
 
+#[tauri::command]
+fn set_always_on_top(app: AppHandle, enabled: bool) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_always_on_top(enabled);
+    }
+}
+
+#[tauri::command]
+fn set_mini_jar_mode(app: AppHandle, enabled: bool, restore_always_on_top: bool) {
+    if let Some(window) = app.get_webview_window("main") {
+        if enabled {
+            let _ = window.set_decorations(false);
+            let _ = window.set_min_size(Some(LogicalSize::new(148.0_f64, 168.0_f64)));
+            let _ = window.set_size(LogicalSize::new(172.0_f64, 194.0_f64));
+            let _ = window.set_always_on_top(true);
+            let _ = window.show();
+        } else {
+            let _ = window.set_decorations(true);
+            let _ = window.set_min_size(Some(LogicalSize::new(340.0_f64, 520.0_f64)));
+            let _ = window.set_size(LogicalSize::new(420.0_f64, 720.0_f64));
+            let _ = window.set_always_on_top(restore_always_on_top);
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
 fn setup_tray<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let toggle_item = MenuItem::with_id(app, "toggle", "Show / Hide", true, None::<&str>)?;
+    let mini_jar_item = MenuItem::with_id(app, "mini_jar", "Toggle Mini Jar", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&toggle_item, &mini_jar_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("My Marimo")
@@ -264,6 +292,10 @@ fn setup_tray<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_main_window(app),
+            "mini_jar" => {
+                show_main_window(app);
+                let _ = app.emit("marimo://toggle-mini-jar", ());
+            }
             "quit" => {
                 cleanup_before_exit(app);
                 app.exit(0);
@@ -351,7 +383,9 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             focus_main_window,
-            set_tray_due_count
+            set_tray_due_count,
+            set_always_on_top,
+            set_mini_jar_mode
         ])
         .setup(|app| {
             let project_root = resolve_project_root();

@@ -300,10 +300,12 @@ describe('settings notification sound and volume sanitization', () => {
 
     const custom = config.sanitizeSettings({
       growthFeedbackMode: 'auto-summary',
-      reflectionDetail: 'detailed'
+      reflectionDetail: 'detailed',
+      alwaysOnTop: true
     });
     assert.equal(custom.growthFeedbackMode, 'auto-summary');
     assert.equal(custom.reflectionDetail, 'detailed');
+    assert.equal(custom.alwaysOnTop, true);
 
     const invalid = config.sanitizeSettings({
       growthFeedbackMode: 'bogus' as unknown as 'review',
@@ -540,5 +542,15 @@ describe('persistent chat threads, VOICE.md, and reflection helpers', () => {
     });
     assert.equal(await memory.readMemoryFile('MEMORY.md'), memory.DEFAULT_MEMORY_MD);
     assert.equal(await memory.readMemoryFile('VOICE.md'), memory.DEFAULT_VOICE_MD);
+  });
+
+  it('computes companion milestone stats from local notes, chats, memory, and voice files', async () => {
+    await memory.appendPinnedMemory('Prefers local-first tools');
+    await memory.appendDailyNote('Checked companion milestones');
+
+    const stats = await memory.getCompanionStats();
+    assert.ok(stats.totalNotes >= 1);
+    assert.ok(stats.memoryFactsCount >= 1);
+    assert.ok(stats.daysActive >= 1);
   });
 });

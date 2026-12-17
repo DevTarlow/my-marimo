@@ -66,7 +66,7 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
-| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
+| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 | `data/desktop.json` | `{"shortcut":"CommandOrControl+Shift+M"}` | Tauri desktop shell config (global summon shortcut). |
 
@@ -126,7 +126,7 @@ Marimo has no built-in URL fetcher or web crawler. If you want opt-in page fetch
 
 ## Desktop Shell (Tauri v2)
 
-`src-tauri/` wraps the static `web/` SPA in a narrow `420×720` companion window (`My Marimo`) with a system tray (`Show / Hide` and `Quit`; left-click toggles, unminimizes, and focuses), a due-reminder tray badge and tooltip (`My Marimo` vs `My Marimo — N due`, polled lightly via `/api/reminders/due?peek=1`), and a global summon shortcut (`CommandOrControl+Shift+M` by default, stored in `data/desktop.json`). Closing the window hides it to the tray; `Quit` in the tray unregisters the shortcut, stops the managed `server/` child if Tauri spawned it, and exits cleanly.
+`src-tauri/` wraps the static `web/` SPA in a narrow `420×720` companion window (`My Marimo`) that can also collapse into a floating always-on-top **Mini Marimo Jar** (`172×194` transparent frameless glass jar, draggable by its top rim) or pin always on top in full chat mode. It includes a system tray (`Show / Hide`, `Toggle Mini Jar`, and `Quit`; left-click toggles, unminimizes, and focuses), a due-reminder tray badge and tooltip (`My Marimo` vs `My Marimo — N due`, polled lightly via `/api/reminders/due?peek=1`), and a global summon shortcut (`CommandOrControl+Shift+M` by default, stored in `data/desktop.json`). Closing the window hides it to the tray; `Quit` in the tray unregisters the shortcut, stops the managed `server/` child if Tauri spawned it, and exits cleanly.
 
 On launch (dev and built binary), `src-tauri/` checks whether a healthy `my-marimo` server is already listening on `127.0.0.1:3456` (or `MARIMO_PORT`/`PORT`) and reuses it if present; otherwise it spawns `node` with `MARIMO_DATA_DIR` pointing at `data/`, waits for `/api/health`, and injects the resolved URL (`window.__MARIMO_API_URL__`) into the webview. Node.js is still required on `PATH` (or via `MARIMO_NODE_BIN`).
 

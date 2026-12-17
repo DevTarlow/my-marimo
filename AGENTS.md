@@ -62,10 +62,10 @@ sections and voice; leave untouched prose alone.
 - `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, system prompt.
 - `server/src/config.ts`: settings and MCP config types, defaults, sanitizers.
 - `web/src/App.tsx`: SPA shell, state, SSE event handling, due-reminder polling.
-- `web/src/components/`: chat, settings, memory drawer, file drop, orb.
+- `web/src/components/`: chat, settings, memory drawer, file drop, interactive orb, floating mini-jar view.
 - `web/src/lib/api.ts`: typed API client and SSE parser.
 - `web/src/lib/alerts.ts`: browser notification and Web Audio chime helpers.
-- `src-tauri/src/lib.rs`: Tauri v2 tray icon/due-badge polling, close-to-tray, global shortcut registration (`desktop.json`), and window creation with `window.__MARIMO_API_URL__`.
+- `src-tauri/src/lib.rs`: Tauri v2 tray icon/due-badge polling, close-to-tray, always-on-top & Mini Jar window toggles, global shortcut registration (`desktop.json`), and window creation with `window.__MARIMO_API_URL__`.
 - `src-tauri/src/server.rs`: Managed `server/` lifecycle (port resolution, external server reuse, `/api/health` readiness wait, clean termination).
 - `src-tauri/src/main.rs`: Linux WebKitGTK DMA-BUF workaround and desktop entrypoint.
 - `src-tauri/tauri.conf.json`: Tauri v2 window, Vite dev/dist wiring, and CSP settings.

@@ -38,6 +38,7 @@ export interface AppSettings {
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
+  alwaysOnTop: boolean;
   growthFeedbackMode: GrowthFeedbackMode;
   reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
@@ -282,6 +283,18 @@ export function snoozeReminderDirect(
     method: 'POST',
     body: JSON.stringify({ query, minutes })
   });
+}
+
+export interface CompanionStats {
+  totalNotes: number;
+  totalChats: number;
+  memoryFactsCount: number;
+  voiceCuesCount: number;
+  daysActive: number;
+}
+
+export function getCompanionStats(): Promise<CompanionStats> {
+  return requestJson<CompanionStats>('/api/companion/stats');
 }
 
 export function getGreeting(): Promise<GroundedGreetingResponse> {
