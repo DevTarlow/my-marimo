@@ -41,6 +41,8 @@ export interface AppSettings {
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
   alwaysOnTop: boolean;
+  devFineTuneCapture: boolean;
+  activeLoraAdapter: string;
   growthFeedbackMode: GrowthFeedbackMode;
   reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
@@ -78,6 +80,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   samplingOverrides: {},
   theme: 'light',
   alwaysOnTop: false,
+  devFineTuneCapture: false,
+  activeLoraAdapter: '',
   growthFeedbackMode: 'review',
   reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
@@ -188,6 +192,14 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
     theme: raw.theme === 'dark-moss' ? 'dark-moss' : 'light',
     alwaysOnTop:
       typeof raw.alwaysOnTop === 'boolean' ? raw.alwaysOnTop : DEFAULT_SETTINGS.alwaysOnTop,
+    devFineTuneCapture:
+      typeof raw.devFineTuneCapture === 'boolean'
+        ? raw.devFineTuneCapture
+        : DEFAULT_SETTINGS.devFineTuneCapture,
+    activeLoraAdapter:
+      typeof raw.activeLoraAdapter === 'string'
+        ? raw.activeLoraAdapter.trim().replace(/[^a-zA-Z0-9_.-]/g, '')
+        : DEFAULT_SETTINGS.activeLoraAdapter,
     growthFeedbackMode: sanitizeGrowthFeedbackMode(raw.growthFeedbackMode),
     reflectionDetail: sanitizeReflectionDetail(raw.reflectionDetail),
     reminderAlertsEnabled:

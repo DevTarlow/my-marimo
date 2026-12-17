@@ -1241,6 +1241,24 @@ select {
   gap: 6px;
 }
 
+.dpo-editor-box {
+  width: 100%;
+  max-width: 90%;
+  background: var(--surface);
+  border: 1px solid var(--moss);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dpo-textarea {
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
 .composer-meta-bar {
   display: flex;
   align-items: center;

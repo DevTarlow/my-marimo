@@ -39,6 +39,8 @@ export interface AppSettings {
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
   alwaysOnTop: boolean;
+  devFineTuneCapture: boolean;
+  activeLoraAdapter: string;
   growthFeedbackMode: GrowthFeedbackMode;
   reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
@@ -469,6 +471,44 @@ export function undoReflection(
     method: 'POST',
     body: JSON.stringify({ previousMemoryContent, previousVoiceContent })
   });
+}
+
+export interface TrainingStats {
+  sftCount: number;
+  dpoCount: number;
+  adapters: string[];
+}
+
+export function getTrainingStats(): Promise<TrainingStats> {
+  return requestJson<TrainingStats>('/api/training/stats');
+}
+
+export function recordSftFeedback(
+  messages: ChatTurnMessage[]
+): Promise<{ ok: boolean; id: string; stats: TrainingStats }> {
+  return requestJson('/api/training/sft', {
+    method: 'POST',
+    body: JSON.stringify({ messages })
+  });
+}
+
+export function recordDpoFeedback(
+  messages: ChatTurnMessage[],
+  chosen: string,
+  rejected: string
+): Promise<{ ok: boolean; id: string; stats: TrainingStats }> {
+  return requestJson('/api/training/dpo', {
+    method: 'POST',
+    body: JSON.stringify({ messages, chosen, rejected })
+  });
+}
+
+export function getTrainingExportUrl(format: 'sft' | 'dpo'): string {
+  return `${getApiBaseUrl()}/api/training/export?format=${format}`;
+}
+
+export function clearTrainingData(): Promise<{ ok: boolean; stats: TrainingStats }> {
+  return requestJson('/api/training', { method: 'DELETE' });
 }
 
 export async function streamChat(

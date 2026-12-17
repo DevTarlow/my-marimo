@@ -34,6 +34,8 @@ import {
   getHealth,
   getLlmStatus,
   getSettings,
+  recordDpoFeedback,
+  recordSftFeedback,
   reflectChat,
   saveChatThread,
   snoozeReminderDirect,
@@ -79,6 +81,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   samplingOverrides: {},
   theme: 'light',
   alwaysOnTop: false,
+  devFineTuneCapture: false,
+  activeLoraAdapter: '',
   growthFeedbackMode: 'review',
   reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
@@ -1045,6 +1049,48 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleMarkSftGood = async (msgIndex: number) => {
+    const slice = messages
+      .slice(0, msgIndex + 1)
+      .filter((m) => m.content.trim().length > 0)
+      .map((m) => ({ role: m.role, content: m.content }));
+    try {
+      const res = await recordSftFeedback(slice);
+      setChatNotice(`Saved SFT example (${res.stats.sftCount} total).`);
+      setTimeout(() => setChatNotice(null), 3000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setChatNotice(`Capture failed: ${msg}`);
+    }
+  };
+
+  const handleSaveDpoCorrection = async (msgIndex: number, chosenText: string) => {
+    const targetMsg = messages[msgIndex];
+    if (!targetMsg || targetMsg.role !== 'assistant') return;
+
+    const contextBefore = messages
+      .slice(0, msgIndex)
+      .filter((m) => m.content.trim().length > 0)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    if (contextBefore.length === 0 || contextBefore[contextBefore.length - 1].role !== 'user') {
+      setChatNotice('DPO capture needs a preceding user message.');
+      return;
+    }
+
+    try {
+      const res = await recordDpoFeedback(contextBefore, chosenText, targetMsg.content);
+      await recordSftFeedback([...contextBefore, { role: 'assistant', content: chosenText }]).catch(
+        () => undefined
+      );
+      setChatNotice(`Saved DPO preference pair (${res.stats.dpoCount} total).`);
+      setTimeout(() => setChatNotice(null), 3500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setChatNotice(`Capture failed: ${msg}`);
+    }
+  };
+
   const handleOpenMemoryAt = (filePath: string) => {
     setMemoryMenuOpen(false);
     setMemoryInitialPath(filePath);
@@ -1354,6 +1400,9 @@ export const App: React.FC = () => {
         onDismissReflection={() => setReflectionProposal(null)}
         canUndoReflection={Boolean(reflectionUndo)}
         onUndoReflection={handleUndoReflection}
+        devFineTuneCapture={settings.devFineTuneCapture}
+        onMarkSftGood={handleMarkSftGood}
+        onSaveDpoCorrection={handleSaveDpoCorrection}
       />
 
       <MemoryDrawer

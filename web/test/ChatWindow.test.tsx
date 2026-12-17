@@ -271,3 +271,57 @@ describe('MarimoOrb expressive emotes and MiniJarView', () => {
     assert.ok(jarHtml.includes('Day 5'));
   });
 });
+
+describe('ChatWindow development fine-tune capture actions', () => {
+  it('hides SFT/DPO controls by default and shows them when devFineTuneCapture is enabled', () => {
+    const msgs: UiMessage[] = [
+      { id: 'u1', role: 'user', content: 'Hey Marimo' },
+      { id: 'a1', role: 'assistant', content: 'Hey. Quiet morning so far.' }
+    ];
+
+    const hiddenHtml = renderChatWindow(msgs);
+    assert.equal(hiddenHtml.includes('Feels right'), false);
+    assert.equal(hiddenHtml.includes('Improve reply'), false);
+
+    const enabledHtml = renderToStaticMarkup(
+      <ChatWindow
+        messages={msgs}
+        isStreaming={false}
+        isWrappingUp={false}
+        chatNotice={null}
+        greeting={null}
+        dueReminders={[]}
+        notificationPermission="default"
+        estimatedContextTokens={450}
+        contextLimitTokens={8192}
+        llmStatus={{
+          connected: true,
+          endpoint: 'http://127.0.0.1:8080/v1',
+          model: 'MiniCPM5-2B',
+          models: ['MiniCPM5-2B']
+        }}
+        checkingConnection={false}
+        attachedFile={null}
+        onAttachFile={noop}
+        onSendMessage={noop}
+        onResendMessage={noop}
+        onStopStreaming={noop}
+        onNewChat={noop}
+        onWrapUpChat={noop}
+        onConfirmTool={noop}
+        onApplyPreset={noopAsync}
+        onRetryConnection={noop}
+        onOpenMemory={noop}
+        onCompleteDueReminder={noopAsync}
+        onSnoozeDueReminder={noopAsync}
+        onEnableAlerts={noopAsync}
+        onDismissGreeting={noop}
+        devFineTuneCapture={true}
+        onMarkSftGood={noopAsync}
+        onSaveDpoCorrection={noopAsync}
+      />
+    );
+    assert.ok(enabledHtml.includes('Feels right'));
+    assert.ok(enabledHtml.includes('Improve reply'));
+  });
+});

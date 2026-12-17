@@ -7,10 +7,12 @@ import {
   Copy,
   FileText,
   MessageSquarePlus,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Send,
   Square,
+  ThumbsUp,
   Wrench,
   X
 } from 'lucide-react';
@@ -82,6 +84,9 @@ interface ChatWindowProps {
   onDismissReflection?: () => void;
   canUndoReflection?: boolean;
   onUndoReflection?: () => Promise<void>;
+  devFineTuneCapture?: boolean;
+  onMarkSftGood?: (msgIndex: number) => Promise<void>;
+  onSaveDpoCorrection?: (msgIndex: number, chosenText: string) => Promise<void>;
 }
 
 function formatTokenCount(tokens: number): string {
@@ -208,7 +213,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onApplyReflection,
   onDismissReflection,
   canUndoReflection = false,
-  onUndoReflection
+  onUndoReflection,
+  devFineTuneCapture = false,
+  onMarkSftGood,
+  onSaveDpoCorrection
 }) => {
   const [draft, setDraft] = useState('');
   const [dragActive, setDragActive] = useState(false);
@@ -221,6 +229,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [editedFacts, setEditedFacts] = useState<Record<number, string>>({});
   const [editedCues, setEditedCues] = useState<Record<number, string>>({});
   const [applyingReflection, setApplyingReflection] = useState(false);
+  const [sftSavedIds, setSftSavedIds] = useState<Record<string, boolean>>({});
+  const [dpoSavedIds, setDpoSavedIds] = useState<Record<string, boolean>>({});
+  const [editingDpoMsgId, setEditingDpoMsgId] = useState<string | null>(null);
+  const [editingDpoText, setEditingDpoText] = useState('');
+  const [savingDpo, setSavingDpo] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -543,7 +556,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
         )}
 
-        {messages.map((msg) => (
+        {messages.map((msg, msgIndex) => (
           <div key={msg.id} className={`msg-row ${msg.role}`}>
             {msg.attachmentName && (
               <div className="msg-attachment-tag">
@@ -736,6 +749,93 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       Resend
                     </button>
                   )}
+                  {devFineTuneCapture && msg.role === 'assistant' && msg.content.length > 0 && (
+                    <>
+                      {onMarkSftGood && (
+                        <button
+                          type="button"
+                          className={`msg-action-btn ${sftSavedIds[msg.id] ? 'copied' : ''}`}
+                          disabled={isStreaming || sftSavedIds[msg.id]}
+                          onClick={async () => {
+                            await onMarkSftGood(msgIndex);
+                            setSftSavedIds((prev) => ({ ...prev, [msg.id]: true }));
+                          }}
+                          title="Save this reply as a positive MiniCPM5 SFT example"
+                        >
+                          {sftSavedIds[msg.id] ? <Check size={11} /> : <ThumbsUp size={11} />}
+                          {sftSavedIds[msg.id] ? 'Saved SFT' : 'Feels right'}
+                        </button>
+                      )}
+                      {onSaveDpoCorrection && msgIndex > 0 && (
+                        <button
+                          type="button"
+                          className={`msg-action-btn ${dpoSavedIds[msg.id] ? 'copied' : ''}`}
+                          disabled={isStreaming}
+                          onClick={() => {
+                            if (editingDpoMsgId === msg.id) {
+                              setEditingDpoMsgId(null);
+                              setEditingDpoText('');
+                            } else {
+                              setEditingDpoMsgId(msg.id);
+                              setEditingDpoText(msg.content);
+                            }
+                          }}
+                          title="Write the ideal reply to capture a DPO chosen/rejected pair"
+                        >
+                          {dpoSavedIds[msg.id] ? <Check size={11} /> : <Pencil size={11} />}
+                          {dpoSavedIds[msg.id] ? 'Saved DPO' : 'Improve reply'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+            {devFineTuneCapture &&
+              editingDpoMsgId === msg.id &&
+              msg.role === 'assistant' &&
+              onSaveDpoCorrection && (
+                <div className="dpo-editor-box">
+                  <label className="tool-detail-label">
+                    Ideal reply (saved as DPO chosen vs. original rejected)
+                  </label>
+                  <textarea
+                    className="text-input dpo-textarea"
+                    rows={3}
+                    value={editingDpoText}
+                    onChange={(e) => setEditingDpoText(e.target.value)}
+                  />
+                  <div className="reflection-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={savingDpo}
+                      onClick={() => {
+                        setEditingDpoMsgId(null);
+                        setEditingDpoText('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={savingDpo || !editingDpoText.trim()}
+                      onClick={async () => {
+                        setSavingDpo(true);
+                        try {
+                          await onSaveDpoCorrection(msgIndex, editingDpoText.trim());
+                          setDpoSavedIds((prev) => ({ ...prev, [msg.id]: true }));
+                          setEditingDpoMsgId(null);
+                          setEditingDpoText('');
+                        } finally {
+                          setSavingDpo(false);
+                        }
+                      }}
+                    >
+                      {savingDpo ? 'Saving...' : 'Save DPO pair'}
+                    </button>
+                  </div>
                 </div>
               )}
           </div>

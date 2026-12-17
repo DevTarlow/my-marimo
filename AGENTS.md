@@ -54,6 +54,7 @@ sections and voice; leave untouched prose alone.
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
 - `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
 - `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
+- `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
 - `server/src/chats.ts`: persistent local conversation threads (`data/chats/*.json`) and ranked chat search.
 - `server/src/tools.ts`: built-in memory, skill, and reminder tools, MCP tool exposure.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
@@ -71,6 +72,7 @@ sections and voice; leave untouched prose alone.
 - `src-tauri/tauri.conf.json`: Tauri v2 window, Vite dev/dist wiring, and CSP settings.
 - `src-tauri/Cargo.toml`: Rust dependencies for the Tauri v2 desktop shell.
 - `skills.example/`: tracked starter `SKILL.md` templates.
+- `docs/FINETUNE.md`: `MiniCPM5-2B` LoRA fine-tuning and GGUF adapter conversion guide.
 - `data/`: local runtime state (gitignored except `mcp.example.json`).
 - `web/public/`: PWA manifest and icons.
 - `package.json`: workspace scripts for `server` and `web`.

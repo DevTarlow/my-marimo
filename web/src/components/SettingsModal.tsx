@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Trash2, Volume2, X } from 'lucide-react';
+import { Check, Copy, Download, Plus, RefreshCw, Trash2, Volume2, X } from 'lucide-react';
 import {
+  clearTrainingData,
   getLlmStatus,
   getMcpState,
+  getTrainingExportUrl,
+  getTrainingStats,
   refreshMcp,
   saveMcpConfig,
   updateSettings,
@@ -12,7 +15,8 @@ import {
   type McpServerConfig,
   type McpStateResponse,
   type NotificationSound,
-  type ReflectionDetailLevel
+  type ReflectionDetailLevel,
+  type TrainingStats
 } from '../lib/api';
 import { previewReminderSound } from '../lib/alerts';
 
@@ -56,6 +60,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [reflectionDetail, setReflectionDetail] = useState<ReflectionDetailLevel>(
     settings.reflectionDetail
   );
+  const [devFineTuneCapture, setDevFineTuneCapture] = useState(settings.devFineTuneCapture);
+  const [activeLoraAdapter, setActiveLoraAdapter] = useState(settings.activeLoraAdapter);
+  const [trainingStats, setTrainingStats] = useState<TrainingStats | null>(null);
+  const [confirmClearTraining, setConfirmClearTraining] = useState(false);
+  const [copiedLoraCmd, setCopiedLoraCmd] = useState(false);
   const [reminderAlertsEnabled, setReminderAlertsEnabled] = useState(settings.reminderAlertsEnabled);
   const [muteReminderSound, setMuteReminderSound] = useState(settings.muteReminderSound);
   const [notificationSound, setNotificationSound] = useState<NotificationSound>(
@@ -116,6 +125,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTheme(settings.theme);
     setGrowthFeedbackMode(settings.growthFeedbackMode);
     setReflectionDetail(settings.reflectionDetail);
+    setDevFineTuneCapture(settings.devFineTuneCapture);
+    setActiveLoraAdapter(settings.activeLoraAdapter);
+    setConfirmClearTraining(false);
+    setCopiedLoraCmd(false);
     setReminderAlertsEnabled(settings.reminderAlertsEnabled);
     setMuteReminderSound(settings.muteReminderSound);
     setNotificationSound(settings.notificationSound);
@@ -151,6 +164,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     getMcpState()
       .then(setMcpState)
       .catch((err) => setMcpError(err instanceof Error ? err.message : String(err)));
+
+    getTrainingStats()
+      .then(setTrainingStats)
+      .catch(() => setTrainingStats(null));
   }, [open, settings]);
 
   if (!open) return null;
@@ -247,6 +264,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onSettingsUpdated(updated);
     } catch {
       // keep optimistic selection if save fails
+    }
+  };
+
+  const handleDevUpdate = async (
+    patch: Partial<Pick<AppSettings, 'devFineTuneCapture' | 'activeLoraAdapter'>>
+  ) => {
+    if (patch.devFineTuneCapture !== undefined) {
+      setDevFineTuneCapture(patch.devFineTuneCapture);
+    }
+    if (patch.activeLoraAdapter !== undefined) {
+      setActiveLoraAdapter(patch.activeLoraAdapter);
+    }
+    try {
+      const updated = await updateSettings(patch);
+      onSettingsUpdated(updated);
+    } catch {
+      // keep optimistic selection if save fails
+    }
+  };
+
+  const handleClearTraining = async () => {
+    if (!confirmClearTraining) {
+      setConfirmClearTraining(true);
+      return;
+    }
+    setConfirmClearTraining(false);
+    try {
+      const res = await clearTrainingData();
+      setTrainingStats(res.stats);
+    } catch {
+      // ignore error
     }
   };
 
@@ -1065,6 +1113,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
             ))}
+          </div>
+
+          {/* Development: Fine-Tuning & LoRA Pipeline */}
+          <div className="section-card">
+            <div className="section-title-row">
+              <h4>Development</h4>
+              <span className="muted-note">MiniCPM5-2B Fine-Tune Lab</span>
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={devFineTuneCapture}
+                onChange={(e) => void handleDevUpdate({ devFineTuneCapture: e.target.checked })}
+              />
+              <span>
+                Enable fine-tune dataset capture (adds subtle Feels right / Improve reply actions
+                for local SFT &amp; DPO JSONL)
+              </span>
+            </label>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap'
+              }}
+            >
+              <span className="muted-note">
+                {trainingStats
+                  ? `Saved locally in data/training/: ${trainingStats.sftCount} SFT · ${trainingStats.dpoCount} DPO pairs`
+                  : 'Loading local training dataset counts...'}
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <a
+                  className="btn"
+                  href={getTrainingExportUrl('sft')}
+                  download="my-marimo-sft.jsonl"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={12} />
+                  Export SFT
+                </a>
+                <a
+                  className="btn"
+                  href={getTrainingExportUrl('dpo')}
+                  download="my-marimo-dpo.jsonl"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={12} />
+                  Export DPO
+                </a>
+                <button
+                  type="button"
+                  className={`btn ${confirmClearTraining ? 'btn-danger' : ''}`}
+                  onClick={() => void handleClearTraining()}
+                  disabled={
+                    !trainingStats || (trainingStats.sftCount === 0 && trainingStats.dpoCount === 0)
+                  }
+                >
+                  <Trash2 size={12} />
+                  {confirmClearTraining ? 'Confirm clear?' : 'Clear logs'}
+                </button>
+              </div>
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="lora-adapter-select">GGUF LoRA Adapter (data/adapters/*.gguf)</label>
+              <select
+                id="lora-adapter-select"
+                className="text-input"
+                value={activeLoraAdapter}
+                onChange={(e) => void handleDevUpdate({ activeLoraAdapter: e.target.value })}
+              >
+                <option value="">Base MiniCPM5-2B (no adapter)</option>
+                {(trainingStats?.adapters ?? []).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <span className="muted-note">
+                Drop a converted <code>.gguf</code> LoRA from{' '}
+                <code>convert_lora_to_gguf.py --base openbmb/MiniCPM5-2B</code> into{' '}
+                <code>data/adapters/</code> (see <code>docs/FINETUNE.md</code>).
+              </span>
+              {activeLoraAdapter && (
+                <div className="code-box" style={{ marginTop: 4 }}>
+                  {`llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --lora data/adapters/${activeLoraAdapter} -c 8192 --jinja --min-p 0 --host 127.0.0.1 --port 8080`}
+                  <button
+                    type="button"
+                    className="copy-mini-btn"
+                    onClick={async () => {
+                      await navigator.clipboard
+                        .writeText(
+                          `llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --lora data/adapters/${activeLoraAdapter} -c 8192 --jinja --min-p 0 --host 127.0.0.1 --port 8080`
+                        )
+                        .catch(() => undefined);
+                      setCopiedLoraCmd(true);
+                      setTimeout(() => setCopiedLoraCmd(false), 1800);
+                    }}
+                    aria-label="Copy llama-server LoRA command"
+                    title="Copy llama-server LoRA command"
+                  >
+                    {copiedLoraCmd ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

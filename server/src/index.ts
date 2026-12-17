@@ -53,6 +53,13 @@ import {
   undoReflectionSnapshot
 } from './reflection.js';
 import { formatMcpRoutingSection, getActiveTools, toOpenAiTools } from './tools.js';
+import {
+  clearTrainingLogs,
+  exportTrainingJsonl,
+  getTrainingStats,
+  recordDpoExample,
+  recordSftExample
+} from './training.js';
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3456);
@@ -471,6 +478,70 @@ app.post('/api/reflection/undo', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/training/stats', async (_req, res) => {
+  try {
+    const stats = await getTrainingStats();
+    res.json(stats);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/training/sft', async (req, res) => {
+  try {
+    const { messages } = (req.body ?? {}) as { messages?: ClientChatMessage[] };
+    const saved = await recordSftExample(messages ?? []);
+    const stats = await getTrainingStats();
+    res.json({ ok: true, id: saved.id, stats });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/training/dpo', async (req, res) => {
+  try {
+    const { messages, chosen, rejected } = (req.body ?? {}) as {
+      messages?: ClientChatMessage[];
+      chosen?: string;
+      rejected?: string;
+    };
+    const saved = await recordDpoExample({
+      messages: messages ?? [],
+      chosen: chosen ?? '',
+      rejected: rejected ?? ''
+    });
+    const stats = await getTrainingStats();
+    res.json({ ok: true, id: saved.id, stats });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/training/export', async (req, res) => {
+  try {
+    const format = req.query.format === 'dpo' ? 'dpo' : 'sft';
+    const jsonl = await exportTrainingJsonl(format);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="my-marimo-${format}.jsonl"`
+    );
+    res.send(jsonl);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.delete('/api/training', async (_req, res) => {
+  try {
+    await clearTrainingLogs();
+    const stats = await getTrainingStats();
+    res.json({ ok: true, stats });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });
 

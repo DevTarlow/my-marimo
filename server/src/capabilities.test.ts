@@ -15,6 +15,7 @@ const tools = await import('./tools.js');
 const llm = await import('./llm.js');
 const chats = await import('./chats.js');
 const reflection = await import('./reflection.js');
+const training = await import('./training.js');
 
 before(async () => {
   await memory.ensureDataDir();
@@ -301,11 +302,15 @@ describe('settings notification sound and volume sanitization', () => {
     const custom = config.sanitizeSettings({
       growthFeedbackMode: 'auto-summary',
       reflectionDetail: 'detailed',
-      alwaysOnTop: true
+      alwaysOnTop: true,
+      devFineTuneCapture: true,
+      activeLoraAdapter: 'my-marimo-lora.gguf'
     });
     assert.equal(custom.growthFeedbackMode, 'auto-summary');
     assert.equal(custom.reflectionDetail, 'detailed');
     assert.equal(custom.alwaysOnTop, true);
+    assert.equal(custom.devFineTuneCapture, true);
+    assert.equal(custom.activeLoraAdapter, 'my-marimo-lora.gguf');
 
     const invalid = config.sanitizeSettings({
       growthFeedbackMode: 'bogus' as unknown as 'review',
@@ -552,5 +557,52 @@ describe('persistent chat threads, VOICE.md, and reflection helpers', () => {
     assert.ok(stats.totalNotes >= 1);
     assert.ok(stats.memoryFactsCount >= 1);
     assert.ok(stats.daysActive >= 1);
+  });
+});
+
+describe('fine-tune dataset capture, secret scrubbing, and GGUF adapter listing', () => {
+  it('records SFT/DPO examples with secret scrubbing, exports OpenBMB JSONL, and lists .gguf adapters', async () => {
+    await training.clearTrainingLogs();
+
+    const sft = await training.recordSftExample([
+      { role: 'user', content: 'My test key is sk-1234567890abcdef1234567890' },
+      { role: 'assistant', content: 'Got it, keeping things local.' }
+    ]);
+    assert.equal(sft.messages[0].role, 'system');
+    assert.ok(sft.messages[1].content.includes('sk-[REDACTED]'));
+    assert.equal(sft.messages[1].content.includes('1234567890abcdef'), false);
+
+    await training.recordDpoExample({
+      messages: [{ role: 'user', content: 'How should we debug this?' }],
+      chosen: 'Start by checking the server log.',
+      rejected: 'Certainly! I would be happy to assist you with debugging today!'
+    });
+
+    await fs.mkdir(training.ADAPTERS_DIR, { recursive: true });
+    await fs.writeFile(path.join(training.ADAPTERS_DIR, 'moss-v1.gguf'), 'stub', 'utf8');
+    await fs.writeFile(path.join(training.ADAPTERS_DIR, 'README.txt'), 'ignore', 'utf8');
+
+    const stats = await training.getTrainingStats();
+    assert.equal(stats.sftCount, 1);
+    assert.equal(stats.dpoCount, 1);
+    assert.deepEqual(stats.adapters, ['moss-v1.gguf']);
+
+    const sftExport = await training.exportTrainingJsonl('sft');
+    const parsedSft = JSON.parse(sftExport.trim()) as { messages: unknown[]; id?: unknown };
+    assert.ok(Array.isArray(parsedSft.messages));
+    assert.equal(parsedSft.id, undefined);
+
+    const dpoExport = await training.exportTrainingJsonl('dpo');
+    const parsedDpo = JSON.parse(dpoExport.trim()) as {
+      messages: unknown[];
+      chosen: string;
+      rejected: string;
+    };
+    assert.equal(parsedDpo.chosen, 'Start by checking the server log.');
+
+    await training.clearTrainingLogs();
+    const afterClear = await training.getTrainingStats();
+    assert.equal(afterClear.sftCount, 0);
+    assert.equal(afterClear.dpoCount, 0);
   });
 });

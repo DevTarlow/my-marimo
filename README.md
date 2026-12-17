@@ -66,7 +66,7 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
-| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
+| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, development fine-tune capture toggle, active GGUF LoRA adapter, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 | `data/desktop.json` | `{"shortcut":"CommandOrControl+Shift+M"}` | Tauri desktop shell config (global summon shortcut). |
 
@@ -81,6 +81,8 @@ Everything the bot knows lives in `data/`:
 - `reminder-state.json`: tracks already-notified reminder occurrences.
 - `notes/YYYY-MM-DD.md`: daily notes, one file per day.
 - `chats/*.json`: persistent conversation threads (automatically migrated once from browser `localStorage`).
+- `training/sft.jsonl` and `training/dpo.jsonl`: opt-in fine-tune dataset logs captured when **Settings → Development → Enable fine-tune dataset capture** is turned on.
+- `adapters/*.gguf`: optional local GGUF LoRA adapters for `MiniCPM5-2B` (see [docs/FINETUNE.md](./docs/FINETUNE.md)).
 - `skills/*/SKILL.md`: personal on-demand skills with YAML frontmatter (`name`, `description`). Only a 1-line catalog stays in context; `load_skill` loads full instructions when needed. See `skills.example/` for starter templates.
 - `settings.json`, `mcp.json`, and `desktop.json`: app, MCP, and Tauri desktop shortcut config.
 
@@ -192,3 +194,4 @@ There is no lint script in `package.json` yet.
 - The API has no authentication and accepts any CORS origin. Keep `HOST` on `127.0.0.1`.
 - The web app has a PWA manifest but no service worker, so the shell is not cached offline.
 - Vite falls back to another port when 5173 is busy (`strictPort: false`).
+- Text-only for now (matching `MiniCPM5-2B`); local voice (STT/TTS options such as KittenTTS or OpenBMB speech models) is reserved for future exploration.
