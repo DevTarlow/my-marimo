@@ -2,7 +2,7 @@
   <img src="./marimo-logo.png" alt="My Marimo logo" width="160" />
 </p>
 
-# My Marimo (MiniCPM Edition) v0.3
+# My Marimo (MiniCPM Edition) v0.4
 
 > **Note:** This project is under active development and changing rapidly. Building in public.
 

@@ -1,6 +1,6 @@
 {
   "name": "my-marimo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "My Marimo (MiniCPM Edition) - calm, 100% local-first desktop companion",
   "workspaces": [
