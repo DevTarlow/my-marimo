@@ -36,7 +36,7 @@ You can also pass `--teacher-model MiniCPM5-15B-A2.5B` to `generate` to stage a 
 Following OpenBMB's [`MiniCPM/skills`](https://github.com/OpenBMB/MiniCPM/tree/main/skills) recipes:
 
 - **Single consumer GPU (tight VRAM, QLoRA):** use Unsloth (`LOAD_IN_4BIT=True`) against `openbmb/MiniCPM5-2B` with `messages` formatted via `tok.apply_chat_template(r["messages"], tokenize=False)`.
-- **Bare-metal TRL + PEFT:** train `openbmb/MiniCPM5-2B` with `SFTConfig(assistant_only_loss=True)` and OpenBMB's ChatML `{% generation %}` training template patch so only assistant tokens contribute to loss.
+- **Bare-metal TRL + PEFT (included script):** run `scripts/train_lora.py` with a Python 3.11 venv (`uv venv --python 3.11 data/training/.venv`) to run SFT (`SFTConfig(assistant_only_loss=True)` with OpenBMB's ChatML `{% generation %}` training template patch) followed by DPO on `openbmb/MiniCPM5-2B`, then export directly to `data/adapters/my-marimo-lora.gguf`.
 - **Target modules:** `["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]`.
 
 ## 3. Convert the PEFT Adapter → GGUF LoRA
@@ -45,12 +45,12 @@ Using `convert_lora_to_gguf.py` from `llama.cpp`:
 
 ```bash
 python convert_lora_to_gguf.py ./runs/minicpm5_lora/adapter_final \
-  --base openbmb/MiniCPM5-2B \
+  --base /path/to/local/hf/snapshot/openbmb/MiniCPM5-2B \
   --outtype f16 \
   --outfile my-marimo-lora.gguf
 ```
 
-Always pass `--base openbmb/MiniCPM5-2B` explicitly so the converter does not rely on a machine-local training path inside `adapter_config.json`.
+Pass the local Hugging Face cache/snapshot directory to `--base` (`scripts/train_lora.py` resolves this automatically via `snapshot_download(..., local_files_only=True)`).
 
 ## 4. Run Your Adapter With My Marimo
 

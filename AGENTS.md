@@ -76,6 +76,7 @@ sections and voice; leave untouched prose alone.
 - `skills.example/`: tracked starter `SKILL.md` templates.
 - `docs/FINETUNE.md`: `MiniCPM5-2B` LoRA fine-tuning and GGUF adapter conversion guide.
 - `docs/training-prompts.example.json`: starter prompt bank for the semi-automated `npm run training` workbench.
+- `scripts/train_lora.py`: `openbmb/MiniCPM5-2B` SFT → DPO LoRA trainer and GGUF adapter exporter.
 - `data/`: local runtime state (gitignored except `mcp.example.json`).
 - `web/public/`: PWA manifest and icons.
 - `package.json`: workspace scripts for `server` and `web`.
