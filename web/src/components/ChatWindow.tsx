@@ -164,7 +164,7 @@ export function groupToolCalls(toolCalls: ToolCallCardItem[]): ToolCallRenderEnt
 }
 
 const LLAMA_SERVER_COMMAND =
-  'llama-server -hf openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M -c 16384 -fa on -ctk q8_0 -ctv q8_0 --jinja --min-p 0 --host 127.0.0.1 --port 8080';
+  'llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q4_K_M -c 8192 -fa on -ctk q8_0 -ctv q8_0 --jinja --min-p 0 --host 127.0.0.1 --port 8080';
 
 export const ChatWindow: React.FC<ChatWindowProps> = ({
   messages,
@@ -402,8 +402,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     1. LM Studio <span className="badge">Recommended</span>
                   </div>
                   <div className="preset-desc">
-                    Zero terminal: load <code>MiniCPM5-15B-A2.5B</code>, turn on the local server,
-                    and connect.
+                    Zero terminal: load <code>MiniCPM5-2B</code> (1.56 GB Q4_K_M or 2.68 GB Q8_0),
+                    turn on the local server, and connect.
                   </div>
                 </div>
                 <button
@@ -462,8 +462,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   </div>
                   <p className="muted-note">
                     <code>--jinja</code> enables tool calling, <code>--min-p 0</code> prevents
-                    repetition loops, and <code>16384</code> context leaves comfortable OS headroom
-                    on 12 GB GPUs.
+                    repetition loops on MiniCPM5, and <code>8192</code> context runs comfortably on
+                    4 GB GPUs or CPU (<code>MiniCPM5-15B-A2.5B</code> also works).
                   </p>
                 </div>
               </details>
@@ -474,9 +474,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         {messages.length === 0 && !isDisconnected && (
           <div className="empty-state">
             <MarimoOrb state="idle" size={58} />
-            <h2>Marimo is ready</h2>
+            <h2>My Marimo is ready</h2>
             <p>
-              Ask a question, jot a quick note, add a reminder, or drop a plain text file here.
+              Chat with Marimo, jot a quick note, add a reminder, or drop a plain text file here.
             </p>
           </div>
         )}

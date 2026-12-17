@@ -9,5 +9,5 @@ fn main() {
         }
     }
 
-    marimo_bot_lib::run();
+    my_marimo_lib::run();
 }

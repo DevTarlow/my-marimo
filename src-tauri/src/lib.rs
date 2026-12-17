@@ -192,9 +192,9 @@ fn update_tray_due_state<R: Runtime>(app: &AppHandle<R>, due_count: usize) {
     };
 
     let tooltip = if due_count == 0 {
-        "Marimo Bot".to_string()
+        "My Marimo".to_string()
     } else {
-        format!("Marimo Bot — {due_count} due")
+        format!("My Marimo — {due_count} due")
     };
 
     let handle = app.clone();
@@ -259,7 +259,7 @@ fn setup_tray<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Marimo Bot")
+        .tooltip("My Marimo")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -381,7 +381,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building Marimo Bot desktop shell");
+        .expect("error while building My Marimo desktop shell");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

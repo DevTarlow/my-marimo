@@ -1,12 +1,12 @@
 [package]
-name = "marimo-bot"
+name = "my-marimo"
 version = "0.3.0"
-description = "Marimo Bot (MiniCPM Edition) desktop shell"
-authors = ["Marimo Bot"]
+description = "My Marimo (MiniCPM Edition) desktop shell"
+authors = ["My Marimo"]
 edition = "2021"
 
 [lib]
-name = "marimo_bot_lib"
+name = "my_marimo_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

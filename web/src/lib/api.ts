@@ -22,6 +22,7 @@ export interface SamplingOverrides {
   top_k?: number;
   min_p?: number;
   presence_penalty?: number;
+  repetition_penalty?: number;
 }
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
@@ -29,7 +30,9 @@ export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export interface AppSettings {
   endpoint: string;
   model: string;
+  contextLimitTokens: number;
   enableThinking: boolean;
+  noThinkPrefill: boolean;
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
@@ -116,7 +119,7 @@ export interface AttachedTextFile {
 }
 
 export type ChatStreamEvent =
-  | { type: 'run_started'; data: { runId: string; enableThinking: boolean } }
+  | { type: 'run_started'; data: { runId: string; enableThinking: boolean; trimmedCount?: number } }
   | { type: 'thinking'; data: { text: string } }
   | { type: 'token'; data: { text: string } }
   | {

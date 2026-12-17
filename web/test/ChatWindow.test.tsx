@@ -28,13 +28,13 @@ function renderChatWindow(messages: UiMessage[], corePromptTokens?: number): str
       dueReminders={[]}
       notificationPermission="default"
       estimatedContextTokens={450}
-      contextLimitTokens={16384}
+      contextLimitTokens={8192}
       corePromptTokens={corePromptTokens}
       llmStatus={{
         connected: true,
         endpoint: 'http://127.0.0.1:8080/v1',
-        model: 'MiniCPM5-15B-A2.5B',
-        models: ['MiniCPM5-15B-A2.5B']
+        model: 'MiniCPM5-2B',
+        models: ['MiniCPM5-2B']
       }}
       checkingConnection={false}
       attachedFile={null}
@@ -159,9 +159,9 @@ describe('ChatWindow message action copy and hover state', () => {
 
 describe('ChatWindow soul+memory cost badge', () => {
   it('stays quiet for the shipped pair and warns once SOUL.md plus MEMORY.md take a fifth of the budget', () => {
-    assert.equal(getCorePromptLoadLevel(836, 16384), 'quiet');
-    assert.equal(getCorePromptLoadLevel(16384 * CORE_PROMPT_WARN_SHARE, 16384), 'warn');
-    assert.equal(getCorePromptLoadLevel(8192, 16384), 'danger');
+    assert.equal(getCorePromptLoadLevel(836, 8192), 'quiet');
+    assert.equal(getCorePromptLoadLevel(8192 * CORE_PROMPT_WARN_SHARE, 8192), 'warn');
+    assert.equal(getCorePromptLoadLevel(4096, 8192), 'danger');
     assert.equal(getCorePromptLoadLevel(5000, 0), 'quiet');
 
     const quiet = renderChatWindow([], 836);
@@ -169,8 +169,8 @@ describe('ChatWindow soul+memory cost badge', () => {
     assert.ok(quiet.includes('class="context-meter "'));
     assert.ok(!quiet.includes('context-meter warn'));
 
-    const loud = renderChatWindow([], 5000);
-    assert.ok(loud.includes('soul+memory ~5k'));
+    const loud = renderChatWindow([], 2500);
+    assert.ok(loud.includes('soul+memory ~2.5k'));
     assert.ok(loud.includes('class="context-meter warn"'));
     assert.ok(loud.includes('31% of the budget'));
   });

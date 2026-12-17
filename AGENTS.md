@@ -1,6 +1,6 @@
-# AGENTS.md, Marimo Bot
+# AGENTS.md, My Marimo
 
-Marimo Bot (MiniCPM Edition) v0.3 is a local-first desktop companion: a React 19 + Vite 8 SPA in `web/` talking to an Express 5 + TypeScript server in `server/` over `/api`, with SSE streaming for chat. The entry point is `server/src/index.ts` (`npm run dev` starts it and Vite together). It expects an OpenAI-compatible model server, defaults to `MiniCPM5-15B-A2.5B` at `http://127.0.0.1:8080/v1`, and keeps all state as plain Markdown and JSON in `data/`. There is no cloud dependency and no auth layer; everything is meant to run on loopback.
+My Marimo (`my-marimo`, MiniCPM Edition) v0.3 is a local-first desktop companion: a React 19 + Vite 8 SPA in `web/` talking to an Express 5 + TypeScript server in `server/` over `/api`, with SSE streaming for chat. The entry point is `server/src/index.ts` (`npm run dev` starts it and Vite together). It expects an OpenAI-compatible model server, defaults to `MiniCPM5-2B` at `http://127.0.0.1:8080/v1`, and keeps all state as plain Markdown and JSON in `data/`. There is no cloud dependency and no auth layer; everything is meant to run on loopback.
 
 ## Hard rules
 
@@ -52,7 +52,7 @@ sections and voice; leave untouched prose alone.
 ## Layout
 
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
-- `server/src/llm.ts`: chat turn loop, sampling presets, tool calls, confirmations.
+- `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
 - `server/src/tools.ts`: built-in memory, skill, and reminder tools, MCP tool exposure.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
 - `server/src/reminders.ts`: `@YYYY-MM-DD HH:MM` due reminder checks, state deduplication, snooze, and grounded greeting.

@@ -44,13 +44,15 @@ const CHAT_STORAGE_KEY = 'marimo.chat.history.v1';
 const LAST_ACTIVE_STORAGE_KEY = 'marimo.lastActiveAt.v1';
 const IDLE_GAP_MS = 15 * 60 * 1000;
 const DUE_POLL_INTERVAL_MS = 30 * 1000;
-const DEFAULT_CONTEXT_LIMIT = 16384;
+const DEFAULT_CONTEXT_LIMIT = 8192;
 const DEFAULT_PROMPT_OVERHEAD_TOKENS = 450;
 
 const FALLBACK_SETTINGS: AppSettings = {
   endpoint: 'http://127.0.0.1:8080/v1',
-  model: 'MiniCPM5-15B-A2.5B',
+  model: 'MiniCPM5-2B',
+  contextLimitTokens: DEFAULT_CONTEXT_LIMIT,
   enableThinking: false,
+  noThinkPrefill: false,
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
@@ -480,6 +482,11 @@ export const App: React.FC = () => {
           switch (event.type) {
             case 'run_started':
               currentRunIdRef.current = event.data.runId;
+              if (event.data.trimmedCount && event.data.trimmedCount > 0) {
+                setChatNotice(
+                  `Trimmed ${event.data.trimmedCount} older message${event.data.trimmedCount === 1 ? '' : 's'} to fit the ${settings.contextLimitTokens} context budget.`
+                );
+              }
               break;
 
             case 'thinking':
@@ -790,7 +797,7 @@ export const App: React.FC = () => {
           <MarimoOrb state={orbState} hasDue={dueReminders.length > 0} size={38} />
           <div className="brand-meta">
             <div className="brand-title-row">
-              <span className="brand-title">Marimo</span>
+              <span className="brand-title">My Marimo</span>
               <span
                 className={`status-dot ${statusDotClass}`}
                 title={
@@ -896,7 +903,7 @@ export const App: React.FC = () => {
         dueReminders={dueReminders}
         notificationPermission={notificationPermission}
         estimatedContextTokens={estimatedContextTokens}
-        contextLimitTokens={DEFAULT_CONTEXT_LIMIT}
+        contextLimitTokens={settings.contextLimitTokens || DEFAULT_CONTEXT_LIMIT}
         corePromptTokens={corePromptTokens ?? undefined}
         llmStatus={llmStatus}
         checkingConnection={checkingConnection}

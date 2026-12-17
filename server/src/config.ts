@@ -20,14 +20,21 @@ export interface SamplingOverrides {
   top_k?: number;
   min_p?: number;
   presence_penalty?: number;
+  repetition_penalty?: number;
 }
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 
+export const MIN_CONTEXT_LIMIT_TOKENS = 2048;
+export const DEFAULT_CONTEXT_LIMIT_TOKENS = 8192;
+export const MAX_CONTEXT_LIMIT_TOKENS = 131072;
+
 export interface AppSettings {
   endpoint: string;
   model: string;
+  contextLimitTokens: number;
   enableThinking: boolean;
+  noThinkPrefill: boolean;
   useCustomSampling: boolean;
   samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
@@ -58,8 +65,10 @@ export interface McpConfig {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   endpoint: 'http://127.0.0.1:8080/v1',
-  model: 'MiniCPM5-15B-A2.5B',
+  model: 'MiniCPM5-2B',
+  contextLimitTokens: DEFAULT_CONTEXT_LIMIT_TOKENS,
   enableThinking: false,
+  noThinkPrefill: false,
   useCustomSampling: false,
   samplingOverrides: {},
   theme: 'light',
@@ -99,6 +108,13 @@ function sanitizeNotificationVolume(value: unknown): number {
   return DEFAULT_SETTINGS.notificationVolume;
 }
 
+function sanitizeContextLimitTokens(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.round(Math.min(MAX_CONTEXT_LIMIT_TOKENS, Math.max(MIN_CONTEXT_LIMIT_TOKENS, value)));
+  }
+  return DEFAULT_SETTINGS.contextLimitTokens;
+}
+
 export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unknown>): AppSettings {
   const rawOverrides =
     raw.samplingOverrides && typeof raw.samplingOverrides === 'object'
@@ -111,6 +127,9 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
   const top_k = sanitizeNumber(rawOverrides.top_k ?? raw.top_k);
   const min_p = sanitizeNumber(rawOverrides.min_p ?? raw.min_p);
   const presence_penalty = sanitizeNumber(rawOverrides.presence_penalty ?? raw.presence_penalty);
+  const repetition_penalty = sanitizeNumber(
+    rawOverrides.repetition_penalty ?? raw.repetition_penalty
+  );
 
   const samplingOverrides: SamplingOverrides = {};
   if (temperature !== undefined) samplingOverrides.temperature = temperature;
@@ -118,6 +137,7 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
   if (top_k !== undefined) samplingOverrides.top_k = top_k;
   if (min_p !== undefined) samplingOverrides.min_p = min_p;
   if (presence_penalty !== undefined) samplingOverrides.presence_penalty = presence_penalty;
+  if (repetition_penalty !== undefined) samplingOverrides.repetition_penalty = repetition_penalty;
 
   const hasDirectOverrides = Object.keys(samplingOverrides).length > 0;
   const useCustomSampling =
@@ -132,10 +152,15 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
       typeof raw.model === 'string' && raw.model.trim()
         ? raw.model.trim()
         : DEFAULT_SETTINGS.model,
+    contextLimitTokens: sanitizeContextLimitTokens(raw.contextLimitTokens),
     enableThinking:
       typeof raw.enableThinking === 'boolean'
         ? raw.enableThinking
         : DEFAULT_SETTINGS.enableThinking,
+    noThinkPrefill:
+      typeof raw.noThinkPrefill === 'boolean'
+        ? raw.noThinkPrefill
+        : DEFAULT_SETTINGS.noThinkPrefill,
     useCustomSampling,
     samplingOverrides,
     theme: raw.theme === 'dark-moss' ? 'dark-moss' : 'light',

@@ -222,7 +222,9 @@ fn is_marimo_server_healthy(port: u16) -> bool {
         return false;
     };
     health.ok
-        && (health.service.as_deref() == Some("marimo-bot") || health.builtin_tool_count.is_some())
+        && (health.service.as_deref() == Some("my-marimo")
+            || health.service.as_deref() == Some("marimo-bot")
+            || health.builtin_tool_count.is_some())
 }
 
 pub fn fetch_due_reminder_count(port: u16) -> Result<usize, String> {

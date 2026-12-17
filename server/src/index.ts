@@ -66,7 +66,7 @@ app.get('/api/health', async (_req, res) => {
     activeTools.length > 0 ? JSON.stringify(toOpenAiTools(activeTools)).length : 0;
   res.json({
     ok: true,
-    service: 'marimo-bot',
+    service: 'my-marimo',
     activeToolCount: activeTools.length,
     builtinToolCount: activeTools.filter((t) => t.source === 'builtin').length,
     mcpToolCount: activeTools.filter((t) => t.source === 'mcp').length,
@@ -356,7 +356,7 @@ async function start(): Promise<void> {
   const [, mcpConfig] = await Promise.all([loadSettings(), loadMcpConfig()]);
 
   const server = app.listen(PORT, HOST, () => {
-    console.log(`Marimo server listening on http://${HOST}:${PORT}`);
+    console.log(`My Marimo server listening on http://${HOST}:${PORT}`);
   });
 
   // Sync enabled MCP servers in background so HTTP readiness is immediate.
@@ -374,6 +374,6 @@ async function start(): Promise<void> {
 }
 
 start().catch((err) => {
-  console.error('Failed to start Marimo server:', err);
+  console.error('Failed to start My Marimo server:', err);
   process.exit(1);
 });

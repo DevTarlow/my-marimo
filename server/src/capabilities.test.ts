@@ -12,6 +12,7 @@ const memory = await import('./memory.js');
 const skills = await import('./skills.js');
 const reminders = await import('./reminders.js');
 const tools = await import('./tools.js');
+const llm = await import('./llm.js');
 
 before(async () => {
   await memory.ensureDataDir();
@@ -265,6 +266,71 @@ describe('settings notification sound and volume sanitization', () => {
     assert.equal(invalid.muteReminderSound, false);
     assert.equal(invalid.notificationSound, 'chime');
     assert.equal(invalid.notificationVolume, 0);
+  });
+
+  it('defaults to MiniCPM5-2B, clamps contextLimitTokens, and preserves repetition_penalty and noThinkPrefill', () => {
+    const defaults = config.sanitizeSettings({});
+    assert.equal(defaults.model, 'MiniCPM5-2B');
+    assert.equal(defaults.contextLimitTokens, 8192);
+    assert.equal(defaults.noThinkPrefill, false);
+
+    const clampedLow = config.sanitizeSettings({ contextLimitTokens: 512 });
+    assert.equal(clampedLow.contextLimitTokens, config.MIN_CONTEXT_LIMIT_TOKENS);
+
+    const clampedHigh = config.sanitizeSettings({ contextLimitTokens: 999999 });
+    assert.equal(clampedHigh.contextLimitTokens, config.MAX_CONTEXT_LIMIT_TOKENS);
+
+    const custom = config.sanitizeSettings({
+      contextLimitTokens: 32768,
+      noThinkPrefill: true,
+      samplingOverrides: { repetition_penalty: 1.05 }
+    });
+    assert.equal(custom.contextLimitTokens, 32768);
+    assert.equal(custom.noThinkPrefill, true);
+    assert.equal(custom.useCustomSampling, true);
+    assert.equal(custom.samplingOverrides.repetition_penalty, 1.05);
+  });
+});
+
+describe('context budget history trimming', () => {
+  it('trims oldest turns beyond budget while always preserving the latest message', () => {
+    const messages = [
+      { role: 'user', content: 'A'.repeat(400) },
+      { role: 'assistant', content: 'B'.repeat(400) },
+      { role: 'user', content: 'C'.repeat(400) },
+      { role: 'assistant', content: 'D'.repeat(400) },
+      { role: 'user', content: 'Latest question' }
+    ];
+
+    const result = llm.trimMessagesToContextBudget(messages, {
+      contextLimitTokens: 1000,
+      systemPromptTokens: 250,
+      toolsTokens: 150,
+      reservedOutputTokens: 450
+    });
+
+    // Remaining budget = 150 tokens -> Latest question (10 tok) + D (106 tok) = 116 <= 150
+    assert.equal(result.trimmedCount, 3);
+    assert.equal(result.messages.length, 2);
+    assert.equal(result.messages[0].content, 'D'.repeat(400));
+    assert.equal(result.messages[1].content, 'Latest question');
+  });
+
+  it('always keeps the latest message even if it exceeds remaining budget alone', () => {
+    const messages = [
+      { role: 'user', content: 'Earlier turn' },
+      { role: 'user', content: 'X'.repeat(5000) }
+    ];
+
+    const result = llm.trimMessagesToContextBudget(messages, {
+      contextLimitTokens: 1000,
+      systemPromptTokens: 500,
+      reservedOutputTokens: 400
+    });
+
+    assert.equal(result.trimmedCount, 1);
+    assert.equal(result.messages.length, 1);
+    assert.equal(result.messages[0].content, 'X'.repeat(5000));
   });
 });
 

@@ -192,7 +192,7 @@ export function resolveSamplingParams(
   settings: AppSettings,
   enableThinking: boolean
 ): Record<string, number> {
-  // OpenBMB recommended MiniCPM5-15B-A2.5B sampling presets
+  // OpenBMB recommended MiniCPM5-2B (and MiniCPM5 family) sampling presets
   const basePreset: Record<string, number> = enableThinking
     ? {
         temperature: 1.0,
@@ -216,6 +216,61 @@ export function resolveSamplingParams(
   return {
     ...basePreset,
     ...settings.samplingOverrides
+  };
+}
+
+export function estimateTextTokens(text: string): number {
+  if (!text) return 0;
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * Keeps the newest conversation turns that fit inside the remaining context budget
+ * after accounting for system prompt, tool schemas, and reply headroom.
+ * Always preserves at least the latest message.
+ */
+export function trimMessagesToContextBudget<T extends { role: string; content: string }>(
+  messages: T[],
+  options: {
+    contextLimitTokens: number;
+    systemPromptTokens: number;
+    toolsTokens?: number;
+    reservedOutputTokens?: number;
+  }
+): { messages: T[]; trimmedCount: number } {
+  if (messages.length <= 1) {
+    return { messages: [...messages], trimmedCount: 0 };
+  }
+
+  const reservedOutput =
+    options.reservedOutputTokens ??
+    Math.min(1536, Math.max(512, Math.floor(options.contextLimitTokens * 0.2)));
+  const fixedCost = options.systemPromptTokens + (options.toolsTokens ?? 0) + reservedOutput;
+  const availableForHistory = Math.max(0, options.contextLimitTokens - fixedCost);
+
+  const keptReverse: T[] = [];
+  let usedTokens = 0;
+
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    const msgCost = estimateTextTokens(msg.content) + 6;
+    if (keptReverse.length === 0) {
+      // Always preserve the latest message so the current turn is never dropped.
+      keptReverse.push(msg);
+      usedTokens += msgCost;
+      continue;
+    }
+    if (usedTokens + msgCost > availableForHistory) {
+      break;
+    }
+    keptReverse.push(msg);
+    usedTokens += msgCost;
+  }
+
+  const kept = keptReverse.reverse();
+  return {
+    messages: kept,
+    trimmedCount: messages.length - kept.length
   };
 }
 
@@ -342,6 +397,7 @@ export async function runChatTurn(
   ];
 
   const history = Array.isArray(input.messages) ? input.messages : [];
+  const preparedHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
   for (let i = 0; i < history.length; i += 1) {
     const msg = history[i];
     if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue;
@@ -362,10 +418,22 @@ export async function runChatTurn(
       content = `${content}\n\n[Attached text file: ${safeName}]\n\`\`\`\n${fileContent}\n\`\`\``.trim();
     }
 
-    sanitizedMessages.push({ role: msg.role, content });
+    preparedHistory.push({ role: msg.role, content });
   }
 
-  writeSse(res, 'run_started', { runId, enableThinking });
+  const toolsTokens =
+    openAiTools.length > 0 ? estimateTextTokens(JSON.stringify(openAiTools)) : 0;
+  const { messages: fittedHistory, trimmedCount } = trimMessagesToContextBudget(preparedHistory, {
+    contextLimitTokens: settings.contextLimitTokens,
+    systemPromptTokens: estimateTextTokens(systemPrompt),
+    toolsTokens
+  });
+
+  for (const msg of fittedHistory) {
+    sanitizedMessages.push(msg);
+  }
+
+  writeSse(res, 'run_started', { runId, enableThinking, trimmedCount });
 
   const endpoint = normalizeEndpoint(settings.endpoint);
   const sampling = resolveSamplingParams(settings, enableThinking);
@@ -377,9 +445,14 @@ export async function runChatTurn(
     for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
       if (signal.aborted) return;
 
+      const requestMessages =
+        round === 0 && !enableThinking && settings.noThinkPrefill
+          ? [...sanitizedMessages, { role: 'assistant' as const, content: '<think>\n\n</think>\n\n' }]
+          : sanitizedMessages;
+
       const payload: Record<string, unknown> = {
         model: settings.model,
-        messages: sanitizedMessages,
+        messages: requestMessages,
         stream: true,
         chat_template_kwargs: {
           enable_thinking: enableThinking

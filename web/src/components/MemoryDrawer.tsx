@@ -246,7 +246,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           {error && <div className="inline-error">{error}</div>}
           {diskChanged && (
             <div className="inline-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span>Updated by Marimo on disk while you had unsaved edits.</span>
+              <span>Updated by My Marimo on disk while you had unsaved edits.</span>
               <button
                 type="button"
                 className="mini-action-btn"

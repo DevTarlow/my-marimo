@@ -44,7 +44,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [endpoint, setEndpoint] = useState(settings.endpoint);
   const [model, setModel] = useState(settings.model);
+  const [contextLimitStr, setContextLimitStr] = useState(String(settings.contextLimitTokens));
   const [enableThinking, setEnableThinking] = useState(settings.enableThinking);
+  const [noThinkPrefill, setNoThinkPrefill] = useState(settings.noThinkPrefill);
   const [theme, setTheme] = useState<'light' | 'dark-moss'>(settings.theme);
   const [reminderAlertsEnabled, setReminderAlertsEnabled] = useState(settings.reminderAlertsEnabled);
   const [muteReminderSound, setMuteReminderSound] = useState(settings.muteReminderSound);
@@ -72,6 +74,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ? String(settings.samplingOverrides.presence_penalty)
       : ''
   );
+  const [repetitionPenaltyStr, setRepetitionPenaltyStr] = useState(
+    settings.samplingOverrides.repetition_penalty !== undefined
+      ? String(settings.samplingOverrides.repetition_penalty)
+      : ''
+  );
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -95,7 +102,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     setEndpoint(settings.endpoint);
     setModel(settings.model);
+    setContextLimitStr(String(settings.contextLimitTokens));
     setEnableThinking(settings.enableThinking);
+    setNoThinkPrefill(settings.noThinkPrefill);
     setTheme(settings.theme);
     setReminderAlertsEnabled(settings.reminderAlertsEnabled);
     setMuteReminderSound(settings.muteReminderSound);
@@ -119,6 +128,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPresencePenaltyStr(
       settings.samplingOverrides.presence_penalty !== undefined
         ? String(settings.samplingOverrides.presence_penalty)
+        : ''
+    );
+    setRepetitionPenaltyStr(
+      settings.samplingOverrides.repetition_penalty !== undefined
+        ? String(settings.samplingOverrides.repetition_penalty)
         : ''
     );
     setTestResult(null);
@@ -146,17 +160,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const tk = parseOptNumber(topKStr);
       const mp = parseOptNumber(minPStr);
       const pp = parseOptNumber(presencePenaltyStr);
+      const rp = parseOptNumber(repetitionPenaltyStr);
       if (t !== undefined) samplingOverrides.temperature = t;
       if (tp !== undefined) samplingOverrides.top_p = tp;
       if (tk !== undefined) samplingOverrides.top_k = tk;
       if (mp !== undefined) samplingOverrides.min_p = mp;
       if (pp !== undefined) samplingOverrides.presence_penalty = pp;
+      if (rp !== undefined) samplingOverrides.repetition_penalty = rp;
     }
+
+    const parsedCtx = parseOptNumber(contextLimitStr);
 
     return {
       endpoint,
       model,
+      ...(parsedCtx !== undefined ? { contextLimitTokens: parsedCtx } : {}),
       enableThinking,
+      noThinkPrefill,
       theme,
       useCustomSampling,
       samplingOverrides
@@ -409,9 +429,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="text-input"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  placeholder="MiniCPM5-15B-A2.5B"
+                  placeholder="MiniCPM5-2B"
                 />
               </div>
+            </div>
+
+            <div className="field-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label htmlFor="context-limit-input">Context Budget (tokens)</label>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[8192, 16384, 32768, 131072].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`pill-btn ${Number(contextLimitStr) === preset ? 'active' : ''}`}
+                      onClick={() => setContextLimitStr(String(preset))}
+                    >
+                      {preset === 131072 ? '128k' : `${preset / 1024}k`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                id="context-limit-input"
+                className="text-input"
+                value={contextLimitStr}
+                onChange={(e) => setContextLimitStr(e.target.value)}
+                placeholder="8192"
+              />
+              <span className="muted-note">
+                MiniCPM5-2B defaults to 8,192 tokens (supports up to 131,072). Older chat turns
+                beyond this budget are automatically trimmed.
+              </span>
             </div>
 
             <label className="checkbox-row">
@@ -425,13 +474,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <details>
               <summary className="muted-note" style={{ cursor: 'pointer' }}>
-                Sampling presets (auto-tuned for MiniCPM5-15B-A2.5B)
+                Sampling presets (auto-tuned for MiniCPM5-2B)
               </summary>
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <p className="muted-note">
                   By default, Thinking OFF uses temp 0.7 / top_p 0.80 / top_k 20 / min_p 0.0 /
                   presence_penalty 1.5; Thinking ON uses temp 1.0 / top_p 0.95 / min_p 0.0.
                 </p>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={noThinkPrefill}
+                    onChange={(e) => setNoThinkPrefill(e.target.checked)}
+                  />
+                  <span>LM Studio GGUF no-think prefill (skips &lt;think&gt; when Thinking is OFF)</span>
+                </label>
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -486,6 +543,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         value={presencePenaltyStr}
                         onChange={(e) => setPresencePenaltyStr(e.target.value)}
                         placeholder="1.5"
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label>repetition_penalty</label>
+                      <input
+                        className="text-input"
+                        value={repetitionPenaltyStr}
+                        onChange={(e) => setRepetitionPenaltyStr(e.target.value)}
+                        placeholder="1.05"
                       />
                     </div>
                   </div>

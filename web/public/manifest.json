@@ -1,7 +1,7 @@
 {
-  "name": "Marimo Bot",
-  "short_name": "Marimo",
-  "description": "Calm, 100% local-first desktop companion tuned for MiniCPM5",
+  "name": "My Marimo",
+  "short_name": "My Marimo",
+  "description": "Calm, 100% local-first desktop companion tuned for MiniCPM5-2B",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F7F6F2",

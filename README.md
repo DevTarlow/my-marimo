@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./marimo-logo.png" alt="Marimo Bot logo" width="160" />
+  <img src="./marimo-logo.png" alt="My Marimo logo" width="160" />
 </p>
 
-# Marimo Bot (MiniCPM Edition) v0.3
+# My Marimo (MiniCPM Edition) v0.3
 
 > **Note:** This project is under active development and changing rapidly. Building in public.
 
-A calm, 100% local-first desktop companion tuned for **OpenBMB `MiniCPM5-15B-A2.5B`** and local OpenAI-compatible servers (`LM Studio`, `Ollama`, `llama.cpp`).
+A calm, 100% local-first desktop companion tuned for **OpenBMB `MiniCPM5-2B`** (and compatible with `MiniCPM5-15B-A2.5B`) on local OpenAI-compatible servers (`LM Studio`, `Ollama`, `llama.cpp`).
 
 - **Zero cloud:** No cloud API keys, no telemetry, no token-cost meters.
 - **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/REMINDERS.md`, and `data/notes/YYYY-MM-DD.md`.
@@ -16,7 +16,7 @@ A calm, 100% local-first desktop companion tuned for **OpenBMB `MiniCPM5-15B-A2.
 ## Requirements
 
 - Node.js `^20.19.0` or `>=22.12.0` (the range Vite 8 supports).
-- A local OpenAI-compatible model server. The default endpoint is `http://127.0.0.1:8080/v1`; the llama.cpp command below is sized for a 12 GB GPU.
+- A local OpenAI-compatible model server. The default endpoint is `http://127.0.0.1:8080/v1`; the `llama.cpp` command below runs `MiniCPM5-2B` (`Q4_K_M`, 1.56 GB) comfortably on 4 GB GPUs or CPU (with `Q8_0` at 2.68 GB and `MiniCPM5-15B-A2.5B` also supported).
 
 No cloud account or API key is required.
 
@@ -38,22 +38,23 @@ On first run, `server/` automatically creates `data/` with starter `SOUL.md`, `M
 
 ### 2. Connect a Local Model
 
-1. **LM Studio (Recommended):** Load `MiniCPM5-15B-A2.5B`, start the local server, and click **Use :1234** (`http://127.0.0.1:1234/v1`) in the setup card or Settings.
+1. **LM Studio (Recommended):** Load `MiniCPM5-2B` (or `MiniCPM5-15B-A2.5B`), start the local server, and click **Use :1234** (`http://127.0.0.1:1234/v1`) in the setup card or Settings.
 2. **Ollama:** Start Ollama and click **Use :11434** (`http://127.0.0.1:11434/v1`).
 3. **Power User (`llama.cpp`):**
    ```bash
-   llama-server -hf openbmb/MiniCPM5-15B-A2.5B-GGUF:Q4_K_M -c 16384 -fa on -ctk q8_0 -ctv q8_0 --jinja --min-p 0 --host 127.0.0.1 --port 8080
+   llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q4_K_M -c 8192 -fa on -ctk q8_0 -ctv q8_0 --jinja --min-p 0 --host 127.0.0.1 --port 8080
    ```
    - `--jinja` enables tool calling.
    - `--min-p 0` prevents repetition loops on MiniCPM5.
-   - `-c 16384` gives comfortable OS headroom on 12 GB GPUs.
+   - `-c 8192` is OpenBMB's recommended default context (expandable up to `131072` / 128K in Settings).
 
 ### Thinking Mode Presets
 
-Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends OpenBMB's recommended `MiniCPM5-15B-A2.5B` sampling parameters per request (unless overridden in `Settings` or `data/settings.json`):
+Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends OpenBMB's recommended `MiniCPM5-2B` sampling parameters per request (unless overridden in `Settings` or `data/settings.json`):
 
 - **Thinking OFF (default):** `enable_thinking: false`, `temperature: 0.7`, `top_p: 0.80`, `top_k: 20`, `min_p: 0.0`, `presence_penalty: 1.5`
-- **Thinking ON:** `enable_thinking: true`, `temperature: 1.0`, `top_p: 0.95`, `min_p: 0.0`
+- **Thinking ON:** `enable_thinking: true`, `temperature: 1.0`, `top_p: 0.95`, `min_p: 0.0` (add `repetition_penalty: 1.05` in Settings if loops occur)
+- **LM Studio GGUF note:** LM Studio's GGUF runtime currently ignores `chat_template_kwargs.enable_thinking`; enable **LM Studio GGUF no-think prefill** in Settings to skip `<think>` blocks when Thinking is OFF.
 
 ---
 
@@ -65,7 +66,7 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
-| `data/settings.json` | generated defaults | Endpoint, model ID, default thinking mode, sampling overrides, theme, reminder alerts toggle, sound mute, sound & volume. |
+| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 | `data/desktop.json` | `{"shortcut":"CommandOrControl+Shift+M"}` | Tauri desktop shell config (global summon shortcut). |
 
@@ -88,7 +89,7 @@ Everything the bot knows lives in `data/`:
 ## Install as a Standalone Desktop Window (PWA)
 
 1. Open `http://127.0.0.1:5173` in Chrome, Edge, or Brave.
-2. Click the **Install Marimo Bot** icon in the address bar (or browser menu -> **Cast, save, and share** -> **Install page as app**).
+2. Click the **Install My Marimo** icon in the address bar (or browser menu -> **Cast, save, and share** -> **Install page as app**).
 3. Resize the installed window into a ~420px corner companion on your desktop.
 
 ---
@@ -123,9 +124,9 @@ Marimo has no built-in URL fetcher or web crawler. If you want opt-in page fetch
 
 ## Desktop Shell (Tauri v2)
 
-`src-tauri/` wraps the static `web/` SPA in a narrow `420×720` companion window (`Marimo Bot`) with a system tray (`Show / Hide` and `Quit`; left-click toggles, unminimizes, and focuses), a due-reminder tray badge and tooltip (`Marimo Bot` vs `Marimo Bot — N due`, polled lightly via `/api/reminders/due?peek=1`), and a global summon shortcut (`CommandOrControl+Shift+M` by default, stored in `data/desktop.json`). Closing the window hides it to the tray; `Quit` in the tray unregisters the shortcut, stops the managed `server/` child if Tauri spawned it, and exits cleanly.
+`src-tauri/` wraps the static `web/` SPA in a narrow `420×720` companion window (`My Marimo`) with a system tray (`Show / Hide` and `Quit`; left-click toggles, unminimizes, and focuses), a due-reminder tray badge and tooltip (`My Marimo` vs `My Marimo — N due`, polled lightly via `/api/reminders/due?peek=1`), and a global summon shortcut (`CommandOrControl+Shift+M` by default, stored in `data/desktop.json`). Closing the window hides it to the tray; `Quit` in the tray unregisters the shortcut, stops the managed `server/` child if Tauri spawned it, and exits cleanly.
 
-On launch (dev and built binary), `src-tauri/` checks whether a healthy `marimo-bot` server is already listening on `127.0.0.1:3456` (or `MARIMO_PORT`/`PORT`) and reuses it if present; otherwise it spawns `node` with `MARIMO_DATA_DIR` pointing at `data/`, waits for `/api/health`, and injects the resolved URL (`window.__MARIMO_API_URL__`) into the webview. Node.js is still required on `PATH` (or via `MARIMO_NODE_BIN`).
+On launch (dev and built binary), `src-tauri/` checks whether a healthy `my-marimo` server is already listening on `127.0.0.1:3456` (or `MARIMO_PORT`/`PORT`) and reuses it if present; otherwise it spawns `node` with `MARIMO_DATA_DIR` pointing at `data/`, waits for `/api/health`, and injects the resolved URL (`window.__MARIMO_API_URL__`) into the webview. Node.js is still required on `PATH` (or via `MARIMO_NODE_BIN`).
 
 ### Prerequisites (Linux)
 
@@ -183,8 +184,8 @@ There is no lint script in `package.json` yet.
 
 - One attachment per message, 100 KB max, plain text only (`.txt`, `.md`, `.markdown`, `.json`, `.csv`, `.tsv`, `.log`, `.yaml`, `.yml`). Binary files are rejected.
 - A chat turn stops after 8 tool rounds.
-- The context meter estimates tokens against 16384 and does not trim history. Long chats can exceed the model's context window.
-- `SOUL.md` and `MEMORY.md` are sent in full on every turn, so a long persona or a large pinned-memory file eats into that same budget. The `soul+memory` figure beside the meter is their combined cost: it turns amber once the pair passes 20% of 16384 tokens and red past 40%, before chat history pushes the whole meter into its own warning.
+- The context meter estimates tokens against the configured `contextLimitTokens` (`8192` by default, configurable from `2048` to `131072`) and automatically trims the oldest chat turns from the outgoing prompt when history exceeds the remaining budget.
+- `SOUL.md` and `MEMORY.md` are sent in full on every turn, so a long persona or a large pinned-memory file eats into that same budget. The `soul+memory` figure beside the meter is their combined cost: it turns amber once the pair passes 20% of the budget and red past 40%, before chat history pushes the whole meter into its own warning.
 - MCP connection attempts time out after 10 seconds. New MCP servers default to asking for confirmation before each tool runs.
 - The API has no authentication and accepts any CORS origin. Keep `HOST` on `127.0.0.1`.
 - The web app has a PWA manifest but no service worker, so the shell is not cached offline.
