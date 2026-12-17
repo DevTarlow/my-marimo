@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -557,6 +558,70 @@ describe('persistent chat threads, VOICE.md, and reflection helpers', () => {
     assert.ok(stats.totalNotes >= 1);
     assert.ok(stats.memoryFactsCount >= 1);
     assert.ok(stats.daysActive >= 1);
+  });
+});
+
+describe('reflection timeout and abort handling', () => {
+  it('times out a hanging endpoint promptly with a retryable message', async () => {
+    const hangingServer = http.createServer(() => {
+      // Intentionally never respond to simulate a stalled model server.
+    });
+    await new Promise<void>((resolve) => hangingServer.listen(0, '127.0.0.1', resolve));
+    const address = hangingServer.address();
+    assert.ok(address && typeof address === 'object');
+
+    const previousTimeout = process.env.MARIMO_REFLECTION_TIMEOUT_MS;
+    process.env.MARIMO_REFLECTION_TIMEOUT_MS = '150';
+    try {
+      const settings = config.sanitizeSettings({
+        endpoint: `http://127.0.0.1:${address.port}/v1`
+      });
+      const startedAt = Date.now();
+      await assert.rejects(
+        reflection.generateReflection([{ role: 'user', content: 'hello' }], settings),
+        (err: unknown) => {
+          assert.ok(err instanceof reflection.ReflectionTimeoutError);
+          assert.match(err.message, /timed out/i);
+          assert.match(err.message, /try again/i);
+          return true;
+        }
+      );
+      assert.ok(Date.now() - startedAt < 2000);
+    } finally {
+      if (previousTimeout === undefined) {
+        delete process.env.MARIMO_REFLECTION_TIMEOUT_MS;
+      } else {
+        process.env.MARIMO_REFLECTION_TIMEOUT_MS = previousTimeout;
+      }
+      hangingServer.closeAllConnections();
+      await new Promise<void>((resolve) => hangingServer.close(() => resolve()));
+    }
+  });
+
+  it('propagates an external abort signal to the reflection fetch', async () => {
+    const hangingServer = http.createServer(() => {
+      // Intentionally never respond.
+    });
+    await new Promise<void>((resolve) => hangingServer.listen(0, '127.0.0.1', resolve));
+    const address = hangingServer.address();
+    assert.ok(address && typeof address === 'object');
+
+    const controller = new AbortController();
+    try {
+      const settings = config.sanitizeSettings({
+        endpoint: `http://127.0.0.1:${address.port}/v1`
+      });
+      const pending = reflection.generateReflection(
+        [{ role: 'user', content: 'hello' }],
+        settings,
+        controller.signal
+      );
+      setTimeout(() => controller.abort(), 50);
+      await assert.rejects(pending, /cancelled/i);
+    } finally {
+      hangingServer.closeAllConnections();
+      await new Promise<void>((resolve) => hangingServer.close(() => resolve()));
+    }
   });
 });
 

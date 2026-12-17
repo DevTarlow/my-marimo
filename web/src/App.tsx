@@ -38,12 +38,14 @@ import {
   recordSftFeedback,
   reflectChat,
   saveChatThread,
+  searchChats,
   snoozeReminderDirect,
   streamChat,
   undoReflection,
   updateSettings,
   type AppSettings,
   type AttachedTextFile,
+  type ChatSearchMatch,
   type ChatThreadSummary,
   type CompanionStats,
   type LlmStatus,
@@ -53,6 +55,7 @@ import {
 import {
   focusDesktopWindow,
   getNotificationPermission,
+  listenTauriEvent,
   playReminderChime,
   requestNotificationPermission,
   setDesktopAlwaysOnTop,
@@ -166,6 +169,9 @@ export const App: React.FC = () => {
   });
   const [chatList, setChatList] = useState<ChatThreadSummary[]>([]);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
+  const [threadFilter, setThreadFilter] = useState('');
+  const [threadSearchResults, setThreadSearchResults] = useState<ChatSearchMatch[]>([]);
+  const [threadSearching, setThreadSearching] = useState(false);
   const [reflectionProposal, setReflectionProposal] = useState<ReflectionOutcome | null>(null);
   const [reflectionUndo, setReflectionUndo] = useState<{
     previousMemoryContent?: string;
@@ -330,6 +336,43 @@ export const App: React.FC = () => {
       return [];
     }
   }, []);
+
+  useEffect(() => {
+    if (!threadsMenuOpen) return;
+    const query = threadFilter.trim();
+    if (!query) {
+      setThreadSearchResults([]);
+      setThreadSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setThreadSearching(true);
+    setThreadSearchResults([]);
+    const timer = window.setTimeout(() => {
+      void searchChats(query)
+        .then((resp) => {
+          if (!cancelled) {
+            setThreadSearchResults(resp.matches);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setThreadSearchResults([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setThreadSearching(false);
+          }
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [threadFilter, threadsMenuOpen]);
 
   useEffect(() => {
     getSettings()
@@ -556,35 +599,23 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const internal = window.__TAURI_INTERNALS__ as
-      | { transformCallback?: unknown }
-      | undefined;
-    void internal;
-    // Listen for tray "Toggle Mini Jar" event when running inside Tauri v2
+    let disposed = false;
     let unlisten: (() => void) | undefined;
-    const tauriEvent = (
-      window as unknown as {
-        __TAURI__?: {
-          event?: {
-            listen?: (ev: string, cb: () => void) => Promise<() => void>;
-          };
-        };
+    void listenTauriEvent('marimo://toggle-mini-jar', () => {
+      setMiniJarMode((prev) => {
+        const next = !prev;
+        setDesktopMiniJarMode(next, settingsRef.current.alwaysOnTop);
+        return next;
+      });
+    }).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlisten = fn;
       }
-    ).__TAURI__?.event;
-    if (tauriEvent?.listen) {
-      void tauriEvent
-        .listen('marimo://toggle-mini-jar', () => {
-          setMiniJarMode((prev) => {
-            const next = !prev;
-            setDesktopMiniJarMode(next, settingsRef.current.alwaysOnTop);
-            return next;
-          });
-        })
-        .then((fn) => {
-          unlisten = fn;
-        });
-    }
+    });
     return () => {
+      disposed = true;
       unlisten?.();
     };
   }, []);
@@ -1280,7 +1311,12 @@ export const App: React.FC = () => {
               className={`icon-btn ${threadsMenuOpen ? 'active' : ''}`}
               onClick={() => {
                 setMemoryMenuOpen(false);
-                setThreadsMenuOpen((v) => !v);
+                const next = !threadsMenuOpen;
+                setThreadsMenuOpen(next);
+                if (next) {
+                  setThreadFilter('');
+                  setThreadSearchResults([]);
+                }
                 void refreshChatList();
               }}
               aria-haspopup="menu"
@@ -1303,34 +1339,74 @@ export const App: React.FC = () => {
                   <MessageSquarePlus size={14} />
                   <span>New conversation</span>
                 </button>
-                {chatList.length > 0 && <div className="menu-divider" />}
-                {chatList.slice(0, 12).map((thread) => (
-                  <div
-                    key={thread.id}
-                    className={`thread-menu-row ${thread.id === activeChatId ? 'active' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      className="thread-menu-select"
-                      onClick={() => void handleSelectChat(thread.id)}
-                      disabled={isStreaming}
-                      title={thread.preview || thread.title}
-                    >
-                      <span className="thread-menu-title">{thread.title}</span>
-                      <span className="thread-menu-meta">{thread.messageCount} msgs</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="thread-menu-delete"
-                      onClick={() => void handleDeleteChat(thread.id)}
-                      disabled={isStreaming}
-                      aria-label={`Delete ${thread.title}`}
-                      title="Delete thread"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
+                <div className="thread-search-wrap">
+                  <input
+                    type="search"
+                    className="thread-search-input"
+                    placeholder="Filter conversations..."
+                    aria-label="Filter conversations"
+                    value={threadFilter}
+                    onChange={(e) => setThreadFilter(e.target.value)}
+                  />
+                </div>
+                {threadFilter.trim() ? (
+                  threadSearching ? (
+                    <div className="thread-menu-empty">Searching...</div>
+                  ) : threadSearchResults.length > 0 ? (
+                    threadSearchResults.map((match, idx) => (
+                      <button
+                        key={`${match.chatId}-${idx}`}
+                        type="button"
+                        role="menuitem"
+                        className="thread-search-result"
+                        onClick={() => void handleSelectChat(match.chatId)}
+                        disabled={isStreaming}
+                        title={match.title}
+                      >
+                        <span className="thread-menu-title">{match.title}</span>
+                        <span className="thread-search-snippet">
+                          {match.role === 'user' ? 'You' : 'Marimo'}: {match.snippet}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="thread-menu-empty">No matching messages.</div>
+                  )
+                ) : (
+                  <>
+                    {chatList.length > 0 && <div className="menu-divider" />}
+                    {chatList.map((thread) => (
+                      <div
+                        key={thread.id}
+                        className={`thread-menu-row ${thread.id === activeChatId ? 'active' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="thread-menu-select"
+                          onClick={() => void handleSelectChat(thread.id)}
+                          disabled={isStreaming}
+                          title={thread.preview || thread.title}
+                        >
+                          <span className="thread-menu-title">{thread.title}</span>
+                          <span className="thread-menu-meta">{thread.messageCount} msgs</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="thread-menu-delete"
+                          onClick={() => void handleDeleteChat(thread.id)}
+                          disabled={isStreaming}
+                          aria-label={`Delete ${thread.title}`}
+                          title="Delete thread"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                    {chatList.length === 0 && (
+                      <div className="thread-menu-empty">No conversations yet.</div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>

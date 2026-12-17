@@ -129,6 +129,51 @@ export function isTauriRuntime(): boolean {
   );
 }
 
+export async function listenTauriEvent(
+  eventName: string,
+  handler: (payload: unknown) => void
+): Promise<() => void> {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+  const internals = window.__TAURI_INTERNALS__;
+  if (
+    typeof internals?.invoke !== 'function' ||
+    typeof internals.transformCallback !== 'function'
+  ) {
+    return () => {};
+  }
+
+  const invoke = internals.invoke.bind(internals);
+  const handlerId = internals.transformCallback((event) => {
+    const payload =
+      event && typeof event === 'object' && 'payload' in event
+        ? (event as { payload: unknown }).payload
+        : event;
+    handler(payload);
+  });
+
+  try {
+    const eventId = (await invoke('plugin:event|listen', {
+      event: eventName,
+      target: { kind: 'Any' },
+      handler: handlerId
+    })) as number;
+    return () => {
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__?.unregisterListener?.(eventName, eventId);
+      void Promise.resolve(
+        invoke('plugin:event|unlisten', {
+          event: eventName,
+          eventId
+        })
+      ).catch(() => {});
+    };
+  } catch {
+    internals.unregisterCallback?.(handlerId);
+    return () => {};
+  }
+}
+
 async function invokeTauriCommand(cmd: string, args?: Record<string, unknown>): Promise<void> {
   if (!isTauriRuntime()) return;
   try {

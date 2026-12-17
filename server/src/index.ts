@@ -5,6 +5,7 @@ import {
   getChat,
   listChats,
   saveChat,
+  searchChats,
   type StoredChatMessage
 } from './chats.js';
 import {
@@ -28,6 +29,7 @@ import {
   type ClientChatMessage
 } from './llm.js';
 import { McpManager } from './mcp.js';
+import { isAllowedOrigin } from './origin.js';
 import {
   buildSystemPrompt,
   clearCompletedReminders,
@@ -50,6 +52,7 @@ import {
 import {
   applyReflectionSelections,
   generateReflection,
+  ReflectionTimeoutError,
   undoReflectionSnapshot
 } from './reflection.js';
 import { formatMcpRoutingSection, getActiveTools, toOpenAiTools } from './tools.js';
@@ -65,9 +68,19 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3456);
 
 const app = express();
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && !isAllowedOrigin(origin)) {
+    res.status(403).json({ error: 'Origin not allowed.' });
+    return;
+  }
+  next();
+});
 app.use(
   cors({
-    origin: true,
+    origin: (origin, callback) => {
+      callback(null, !origin || isAllowedOrigin(origin));
+    },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type']
   })
@@ -389,6 +402,16 @@ app.get('/api/chats', async (_req, res) => {
   }
 });
 
+app.get('/api/chats/search', async (req, res) => {
+  try {
+    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const matches = await searchChats(query);
+    res.json({ matches });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 app.get('/api/chats/:id', async (req, res) => {
   try {
     const chat = await getChat(req.params.id);
@@ -433,13 +456,25 @@ app.delete('/api/chats/:id', async (req, res) => {
 });
 
 app.post('/api/chat/reflect', async (req, res) => {
+  const abortController = new AbortController();
+  const abortIfClosed = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  req.on('aborted', abortIfClosed);
+  res.on('close', abortIfClosed);
   try {
     const { messages, chatId } = (req.body ?? {}) as {
       messages?: ClientChatMessage[];
       chatId?: string;
     };
     const settings = await loadSettings();
-    const outcome = await generateReflection(messages ?? [], settings);
+    const outcome = await generateReflection(
+      messages ?? [],
+      settings,
+      abortController.signal
+    );
     if (chatId) {
       const existing = await getChat(chatId).catch(() => null);
       if (existing) {
@@ -449,9 +484,20 @@ app.post('/api/chat/reflect', async (req, res) => {
         });
       }
     }
+    if (res.writableEnded || res.destroyed) return;
     res.json({ ok: true, ...outcome });
   } catch (err) {
+    if (abortController.signal.aborted || res.writableEnded || res.destroyed) {
+      return;
+    }
+    if (err instanceof ReflectionTimeoutError) {
+      res.status(504).json({ error: err.message, retryable: true });
+      return;
+    }
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  } finally {
+    req.off('aborted', abortIfClosed);
+    res.off('close', abortIfClosed);
   }
 });
 

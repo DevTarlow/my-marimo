@@ -65,6 +65,7 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `HOST` | `127.0.0.1` | Address the server binds to. |
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
+| `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for the reflection model call; a stalled endpoint returns a retryable timeout error. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
 | `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, development fine-tune capture toggle, active GGUF LoRA adapter, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
@@ -86,7 +87,7 @@ Everything the bot knows lives in `data/`:
 - `skills/*/SKILL.md`: personal on-demand skills with YAML frontmatter (`name`, `description`). Only a 1-line catalog stays in context; `load_skill` loads full instructions when needed. See `skills.example/` for starter templates.
 - `settings.json`, `mcp.json`, and `desktop.json`: app, MCP, and Tauri desktop shortcut config.
 
-`data/*` is gitignored except `data/mcp.example.json`. Conversation threads live in `data/chats/` (with a localStorage cache/fallback in the browser). Use **New chat** (or the Conversations history menu) to switch threads, or **Reflect & save** above the composer to save a daily summary and propose/apply `MEMORY.md` and `VOICE.md` updates according to your **Growth & Learning** preference in Settings. Delete a note, chat, or memory file to forget that item. Deleting all of `data/` resets the app: starter Markdown and default JSON regenerate, but notes, pinned facts, chats, and MCP setup are gone.
+`data/*` is gitignored except `data/mcp.example.json`. Conversation threads live in `data/chats/` (with a localStorage cache/fallback in the browser). Use **New chat** or the Conversations history menu to switch threads; its filter field searches message text across every saved thread and opens the matching conversation. Use **Reflect & save** above the composer to save a daily summary and propose/apply `MEMORY.md` and `VOICE.md` updates according to your **Growth & Learning** preference in Settings. Delete a note, chat, or memory file to forget that item. Deleting all of `data/` resets the app: starter Markdown and default JSON regenerate, but notes, pinned facts, chats, and MCP setup are gone.
 
 ---
 
@@ -190,9 +191,9 @@ There is no lint script in `package.json` yet.
 - One attachment per message, 100 KB max, plain text only (`.txt`, `.md`, `.markdown`, `.json`, `.csv`, `.tsv`, `.log`, `.yaml`, `.yml`). Binary files are rejected.
 - A chat turn stops after 8 tool rounds.
 - The context meter estimates tokens against the configured `contextLimitTokens` (`8192` by default, configurable from `2048` to `131072`) and automatically trims the oldest chat turns from the outgoing prompt when history exceeds the remaining budget.
-- `SOUL.md` and `MEMORY.md` are sent in full on every turn, so a long persona or a large pinned-memory file eats into that same budget. The `soul+memory` figure beside the meter is their combined cost: it turns amber once the pair passes 20% of the budget and red past 40%, before chat history pushes the whole meter into its own warning.
+- `SOUL.md` and `MEMORY.md` are sent in full on every turn, so a long persona or a large pinned-memory file eats into that same budget. The `soul+memory` figure beside the meter is their combined cost: it turns amber once the pair passes 20% of the budget and red past 40%, before chat history pushes the whole meter into its own warning. Click it to open `MEMORY.md`; when it is amber or red it also shows a `Trim memory` hint.
 - MCP connection attempts time out after 10 seconds. New MCP servers default to asking for confirmation before each tool runs.
-- The API has no authentication and accepts any CORS origin. Keep `HOST` on `127.0.0.1`.
+- The API has no auth token. It binds to loopback (`HOST=127.0.0.1` by default) and rejects requests whose `Origin` is not a loopback (`localhost`, `127.0.0.1`, `[::1]`) or Tauri (`tauri://localhost`, `http(s)://tauri.localhost`) origin with `403`; requests without an `Origin` header (local tools, tests) are accepted. Keep `HOST` on `127.0.0.1`.
 - The web app has a PWA manifest but no service worker, so the shell is not cached offline.
 - Vite falls back to another port when 5173 is busy (`strictPort: false`).
 - Text-only for now (matching `MiniCPM5-2B`); local voice (STT/TTS options such as KittenTTS or OpenBMB speech models) is reserved for future exploration.

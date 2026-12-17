@@ -1,6 +1,6 @@
 # AGENTS.md, My Marimo
 
-My Marimo (`my-marimo`, MiniCPM Edition) v0.4 is a local-first desktop companion: a React 19 + Vite 8 SPA in `web/` talking to an Express 5 + TypeScript server in `server/` over `/api`, with SSE streaming for chat. The entry point is `server/src/index.ts` (`npm run dev` starts it and Vite together). It expects an OpenAI-compatible model server, defaults to `MiniCPM5-2B` at `http://127.0.0.1:8080/v1`, and keeps all state as plain Markdown and JSON in `data/`. There is no cloud dependency and no auth layer; everything is meant to run on loopback.
+My Marimo (`my-marimo`, MiniCPM Edition) v0.4 is a local-first desktop companion: a React 19 + Vite 8 SPA in `web/` talking to an Express 5 + TypeScript server in `server/` over `/api`, with SSE streaming for chat. The entry point is `server/src/index.ts` (`npm run dev` starts it and Vite together). It expects an OpenAI-compatible model server, defaults to `MiniCPM5-2B` at `http://127.0.0.1:8080/v1`, and keeps all state as plain Markdown and JSON in `data/`. There is no cloud dependency and no auth token; everything is meant to run on loopback, and the API rejects non-loopback/non-Tauri `Origin` headers.
 
 ## Hard rules
 
@@ -53,6 +53,7 @@ sections and voice; leave untouched prose alone.
 ## Layout
 
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
+- `server/src/origin.ts`: CORS origin allowlist for loopback and Tauri webview origins.
 - `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
 - `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
 - `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, dataset style lint/validation, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.

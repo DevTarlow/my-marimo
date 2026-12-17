@@ -31,6 +31,21 @@ export interface ReflectionOutcome {
   previousVoiceContent?: string;
 }
 
+export const DEFAULT_REFLECTION_TIMEOUT_MS = 30_000;
+
+export class ReflectionTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    const label = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
+    super(`Reflection timed out after ${label}. The local model may be busy; try again.`);
+    this.name = 'ReflectionTimeoutError';
+  }
+}
+
+function getReflectionTimeoutMs(): number {
+  const raw = Number(process.env.MARIMO_REFLECTION_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_REFLECTION_TIMEOUT_MS;
+}
+
 function normalizeBulletText(raw: string): string {
   return raw
     .trim()
@@ -112,7 +127,8 @@ export function parseReflectionResponse(raw: string): ReflectionProposal {
 
 export async function generateReflection(
   messages: ClientChatMessage[],
-  settings: AppSettings
+  settings: AppSettings,
+  requestSignal?: AbortSignal
 ): Promise<ReflectionOutcome> {
   const validMessages = (Array.isArray(messages) ? messages : []).filter(
     (m) =>
@@ -162,12 +178,18 @@ export async function generateReflection(
 
   const endpoint = normalizeEndpoint(settings.endpoint);
   const sampling = resolveSamplingParams(settings, false);
+  const timeoutMs = getReflectionTimeoutMs();
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = requestSignal
+    ? AbortSignal.any([requestSignal, timeoutSignal])
+    : timeoutSignal;
 
-  let resp: globalThis.Response;
+  let raw = '';
   try {
-    resp = await fetch(`${endpoint}/chat/completions`, {
+    const resp = await fetch(`${endpoint}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         model: settings.model,
         stream: false,
@@ -179,24 +201,31 @@ export async function generateReflection(
         ]
       })
     });
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      throw new Error(
+        `LLM server returned HTTP ${resp.status}${errText ? `: ${errText.slice(0, 200)}` : ''}`
+      );
+    }
+
+    const body = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    raw = body.choices?.[0]?.message?.content ?? '';
   } catch (err) {
+    if (requestSignal?.aborted) {
+      throw new Error('Reflection cancelled.');
+    }
+    if (timeoutSignal.aborted) {
+      throw new ReflectionTimeoutError(timeoutMs);
+    }
     if (isLlmUnreachableError(err)) {
       throw new Error(formatLlmUnreachableMessage(endpoint));
     }
     throw err;
   }
 
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(
-      `LLM server returned HTTP ${resp.status}${errText ? `: ${errText.slice(0, 200)}` : ''}`
-    );
-  }
-
-  const body = (await resp.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-  };
-  const raw = body.choices?.[0]?.message?.content ?? '';
   const parsed = parseReflectionResponse(raw);
 
   if (

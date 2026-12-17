@@ -3,6 +3,11 @@ declare global {
     __MARIMO_API_URL__?: string;
     __TAURI_INTERNALS__?: {
       invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      transformCallback?: (callback: (event: unknown) => void, once?: boolean) => number;
+      unregisterCallback?: (callbackId: number) => void;
+    };
+    __TAURI_EVENT_PLUGIN_INTERNALS__?: {
+      unregisterListener?: (event: string, handlerId: number) => void;
     };
   }
 }
@@ -395,8 +400,24 @@ export interface ChatThreadSummary {
   preview: string;
 }
 
+export interface ChatSearchMatch {
+  chatId: string;
+  title: string;
+  updatedAt: string;
+  role: 'user' | 'assistant';
+  snippet: string;
+  score: number;
+}
+
 export function getChats(): Promise<{ chats: ChatThreadSummary[] }> {
   return requestJson<{ chats: ChatThreadSummary[] }>('/api/chats');
+}
+
+export function searchChats(query: string): Promise<{ matches: ChatSearchMatch[] }> {
+  const params = new URLSearchParams({ q: query });
+  return requestJson<{ matches: ChatSearchMatch[] }>(
+    `/api/chats/search?${params.toString()}`
+  );
 }
 
 export function getChat(id: string): Promise<{ chat: ChatThread }> {

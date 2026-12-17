@@ -180,6 +180,21 @@ describe('ChatWindow soul+memory cost badge', () => {
   it('renders no badge until health reports a figure', () => {
     assert.ok(!renderChatWindow([]).includes('soul+memory'));
   });
+
+  it('renders the badge as a button that opens MEMORY.md and hints to trim only when loud', () => {
+    const quiet = renderChatWindow([], 836);
+    const loud = renderChatWindow([], 2500);
+
+    assert.ok(quiet.includes('<button type="button" class="context-meter "'));
+    assert.ok(quiet.includes('aria-label="Open MEMORY.md'));
+    assert.equal(quiet.includes('Trim memory'), false);
+
+    assert.ok(loud.includes('<button type="button" class="context-meter warn"'));
+    assert.ok(
+      loud.includes('aria-label="Open MEMORY.md to review soul and memory usage and trim memory"')
+    );
+    assert.ok(loud.includes('Trim memory'));
+  });
 });
 
 describe('ChatWindow reflection review card', () => {

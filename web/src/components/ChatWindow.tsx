@@ -963,14 +963,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               ~{formatTokenCount(estimatedContextTokens)} / {formatTokenCount(contextLimitTokens)}
             </span>
             {corePromptTokens !== undefined && (
-              <span
+              <button
+                type="button"
                 className={`context-meter ${corePromptLevel === 'quiet' ? '' : corePromptLevel}`}
+                onClick={() => onOpenMemory('MEMORY.md')}
+                aria-label={`Open MEMORY.md to review soul and memory usage${
+                  corePromptLevel === 'quiet' ? '' : ' and trim memory'
+                }`}
                 title={`SOUL.md + MEMORY.md ride in every turn (~${formatTokenCount(corePromptTokens)} tokens, ${Math.round(
                   (corePromptTokens / contextLimitTokens) * 100
-                )}% of the budget). Trim one if their share crowds out chat.`}
+                )}% of the budget). Click to open MEMORY.md and trim if their share crowds out chat.`}
               >
                 soul+memory ~{formatTokenCount(corePromptTokens)}
-              </span>
+                {corePromptLevel !== 'quiet' && (
+                  <span className="context-meter-trim">Trim memory</span>
+                )}
+              </button>
             )}
           </div>
 
