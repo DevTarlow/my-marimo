@@ -24,6 +24,7 @@ import {
   getPendingToolTarget,
   resolveToolConfirmation,
   runChatTurn,
+  warmupLlm,
   wrapUpConversation,
   type ChatTurnInput,
   type ClientChatMessage
@@ -112,6 +113,13 @@ app.get('/api/llm/status', async (_req, res) => {
   const settings = await loadSettings();
   const status = await checkLlmStatus(settings);
   res.json(status);
+});
+
+app.post('/api/warmup', async (req, res) => {
+  const settings = await loadSettings();
+  const force = req.body && (req.body as { force?: unknown }).force === true;
+  const result = await warmupLlm(settings, { force });
+  res.json(result);
 });
 
 app.get('/api/settings', async (_req, res) => {

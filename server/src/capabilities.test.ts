@@ -339,11 +339,24 @@ describe('context budget history trimming', () => {
       reservedOutputTokens: 450
     });
 
-    // Remaining budget = 150 tokens -> Latest question (10 tok) + D (106 tok) = 116 <= 150
-    assert.equal(result.trimmedCount, 3);
-    assert.equal(result.messages.length, 2);
-    assert.equal(result.messages[0].content, 'D'.repeat(400));
-    assert.equal(result.messages[1].content, 'Latest question');
+    // Remaining budget = 150 tokens -> Latest question (10 tok) + D (106 tok) = 116 <= 150,
+    // and D (leading assistant turn) is dropped so MiniCPM5 history starts on a user turn.
+    assert.equal(result.trimmedCount, 4);
+    assert.equal(result.messages.length, 1);
+    assert.equal(result.messages[0].content, 'Latest question');
+
+    // With enough budget for a complete user -> assistant -> user tail, all three stay.
+    const wider = llm.trimMessagesToContextBudget(messages, {
+      contextLimitTokens: 1200,
+      systemPromptTokens: 250,
+      toolsTokens: 150,
+      reservedOutputTokens: 450
+    });
+    assert.equal(wider.trimmedCount, 2);
+    assert.equal(wider.messages.length, 3);
+    assert.equal(wider.messages[0].role, 'user');
+    assert.equal(wider.messages[0].content, 'C'.repeat(400));
+    assert.equal(wider.messages[2].content, 'Latest question');
   });
 
   it('always keeps the latest message even if it exceeds remaining budget alone', () => {
@@ -712,5 +725,223 @@ describe('fine-tune dataset capture, secret scrubbing, and GGUF adapter listing'
     );
 
     await training.clearTrainingLogs();
+  });
+});
+
+describe('MiniCPM5 inference fixes, per-request LoRA routing, and warmup', () => {
+  it('estimates CJK tokens higher than Latin chars and drops orphaned leading assistant turns', () => {
+    const latinTokens = llm.estimateTextTokens('hello world test');
+    const cjkTokens = llm.estimateTextTokens('你好世界测试一下');
+    assert.equal(latinTokens, Math.ceil('hello world test'.length / 4));
+    assert.equal(cjkTokens, 8);
+
+    const mixedTokens = llm.estimateTextTokens('你好abcd');
+    assert.equal(mixedTokens, 3);
+
+    const trimmed = llm.trimMessagesToContextBudget(
+      [
+        { role: 'user', content: 'first user turn very long '.repeat(40) },
+        { role: 'assistant', content: 'second assistant reply' },
+        { role: 'user', content: 'third user turn' },
+        { role: 'assistant', content: 'fourth assistant reply' },
+        { role: 'user', content: 'latest question' }
+      ],
+      {
+        contextLimitTokens: 2048,
+        systemPromptTokens: 1500,
+        reservedOutputTokens: 512
+      }
+    );
+    assert.ok(trimmed.messages.length >= 1);
+    assert.equal(trimmed.messages[0].role, 'user');
+    assert.equal(trimmed.messages[trimmed.messages.length - 1].content, 'latest question');
+  });
+
+  it('strips blank lines immediately after closing </think> tags across chunk boundaries', () => {
+    const parser = new llm.ThinkStreamParser();
+    const events = [
+      ...parser.push('<thi'),
+      ...parser.push('nk>checking state</thi'),
+      ...parser.push('nk>\n\nQuiet desk tonight.')
+    ];
+    events.push(...parser.flush());
+
+    const thinking = events
+      .filter((e) => e.type === 'thinking')
+      .map((e) => e.text)
+      .join('');
+    const tokens = events
+      .filter((e) => e.type === 'token')
+      .map((e) => e.text)
+      .join('');
+    assert.equal(thinking, 'checking state');
+    assert.equal(tokens, 'Quiet desk tonight.');
+  });
+
+  it('resolves per-request lora arrays on llama-server and skips unsupported endpoints', async () => {
+    llm.clearLlmRuntimeCaches();
+
+    const llamaMock = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/lora-adapters') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify([
+            { id: 0, path: '/data/adapters/moss-v1.gguf', scale: 0 },
+            { id: 1, path: '/data/adapters/calm-v2.gguf', scale: 0 }
+          ])
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const plainMock = http.createServer((_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => llamaMock.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => plainMock.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const llamaAddr = llamaMock.address() as { port: number };
+      const plainAddr = plainMock.address() as { port: number };
+      const llamaEndpoint = `http://127.0.0.1:${llamaAddr.port}/v1`;
+      const plainEndpoint = `http://127.0.0.1:${plainAddr.port}/v1`;
+
+      assert.deepEqual(await llm.resolveLlamaLoraField(llamaEndpoint, 'calm-v2.gguf'), [
+        { id: 1, scale: 1.0 }
+      ]);
+      assert.deepEqual(await llm.resolveLlamaLoraField(llamaEndpoint, ''), []);
+      assert.deepEqual(
+        await llm.resolveLlamaLoraField(llamaEndpoint, 'calm-v2.gguf', { disableAdapter: true }),
+        []
+      );
+      assert.equal(await llm.resolveLlamaLoraField(plainEndpoint, 'calm-v2.gguf'), undefined);
+    } finally {
+      await new Promise<void>((resolve) => llamaMock.close(() => resolve()));
+      await new Promise<void>((resolve) => plainMock.close(() => resolve()));
+      llm.clearLlmRuntimeCaches();
+    }
+  });
+
+  it('sends lora: [] during reflection when llama-server has adapters pre-loaded', async () => {
+    llm.clearLlmRuntimeCaches();
+    let capturedLora: unknown = 'missing';
+
+    const mockServer = http.createServer(async (req, res) => {
+      if (req.method === 'GET' && req.url === '/lora-adapters') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([{ id: 0, path: '/data/adapters/moss-v1.gguf', scale: 1 }]));
+        return;
+      }
+      if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const parsed = JSON.parse(body) as { lora?: unknown };
+        capturedLora = parsed.lora;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    dailySummary: ['Tested per-request LoRA bypass.'],
+                    memoryFacts: [],
+                    voiceCues: []
+                  })
+                }
+              }
+            ]
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const addr = mockServer.address() as { port: number };
+      const settings = config.sanitizeSettings({
+        endpoint: `http://127.0.0.1:${addr.port}/v1`,
+        model: 'MiniCPM5-2B',
+        activeLoraAdapter: 'moss-v1.gguf',
+        growthFeedbackMode: 'review'
+      });
+
+      const outcome = await reflection.generateReflection(
+        [{ role: 'user', content: 'Let us verify LoRA bypass.' }],
+        settings
+      );
+      assert.deepEqual(capturedLora, []);
+      assert.deepEqual(outcome.dailySummary, ['Tested per-request LoRA bypass.']);
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+      llm.clearLlmRuntimeCaches();
+    }
+  });
+
+  it('warms up llama-server via /completion with cooldown and falls back to OpenAI-compat', async () => {
+    llm.clearLlmRuntimeCaches();
+    let llamaHits = 0;
+    let oaHits = 0;
+
+    const llamaServer = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/completion') {
+        llamaHits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ content: ' ' }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const oaServer = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+        oaHits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: 'hi' } }] }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => llamaServer.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => oaServer.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const llamaPort = (llamaServer.address() as { port: number }).port;
+      const oaPort = (oaServer.address() as { port: number }).port;
+
+      const llamaSettings = config.sanitizeSettings({
+        endpoint: `http://127.0.0.1:${llamaPort}/v1`
+      });
+      const first = await llm.warmupLlm(llamaSettings);
+      const second = await llm.warmupLlm(llamaSettings);
+      assert.equal(first.ok, true);
+      assert.equal(first.warmed, true);
+      assert.equal(first.backend, 'llama-server');
+      assert.equal(second.skipped, true);
+      assert.equal(llamaHits, 1);
+
+      const oaSettings = config.sanitizeSettings({
+        endpoint: `http://127.0.0.1:${oaPort}/v1`
+      });
+      const oaResult = await llm.warmupLlm(oaSettings);
+      assert.equal(oaResult.ok, true);
+      assert.equal(oaResult.warmed, true);
+      assert.equal(oaResult.backend, 'openai-compat');
+      assert.equal(oaHits, 1);
+    } finally {
+      await new Promise<void>((resolve) => llamaServer.close(() => resolve()));
+      await new Promise<void>((resolve) => oaServer.close(() => resolve()));
+      llm.clearLlmRuntimeCaches();
+    }
   });
 });

@@ -197,3 +197,8 @@ There is no lint script in `package.json` yet.
 - The web app has a PWA manifest but no service worker, so the shell is not cached offline.
 - Vite falls back to another port when 5173 is busy (`strictPort: false`).
 - Text-only for now (matching `MiniCPM5-2B`); local voice (STT/TTS options such as KittenTTS or OpenBMB speech models) is reserved for future exploration.
+
+## Acknowledgments
+
+- Model weights and MiniCPM5 inference guidance come from [OpenBMB](https://github.com/OpenBMB/MiniCPM).
+- Selected concepts (per-request `llama-server` LoRA routing and adapter bypass for utility calls, `/api/warmup` pre-warming, CJK-aware context trimming with leading-assistant guards, and post-`</think>` stream cleanup) were inspired by [OpenBMB/MiniCPM-Desk-Pet](https://github.com/OpenBMB/MiniCPM-Desk-Pet) (AGPL-3.0-only). All code in My Marimo is written independently for its Tauri/Node/React stack.

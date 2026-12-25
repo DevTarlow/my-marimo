@@ -2,6 +2,7 @@ import { normalizeEndpoint, type AppSettings } from './config.js';
 import {
   formatLlmUnreachableMessage,
   isLlmUnreachableError,
+  resolveLlamaLoraField,
   resolveSamplingParams,
   type ClientChatMessage
 } from './llm.js';
@@ -186,20 +187,30 @@ export async function generateReflection(
 
   let raw = '';
   try {
+    // Always bypass persona LoRAs for reflection so structured JSON output stays clean.
+    const loraField = await resolveLlamaLoraField(endpoint, settings.activeLoraAdapter, {
+      disableAdapter: true,
+      signal
+    });
+    const requestBody: Record<string, unknown> = {
+      model: settings.model,
+      stream: false,
+      chat_template_kwargs: { enable_thinking: false },
+      ...sampling,
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: transcript }
+      ]
+    };
+    if (loraField !== undefined) {
+      requestBody.lora = loraField;
+    }
+
     const resp = await fetch(`${endpoint}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal,
-      body: JSON.stringify({
-        model: settings.model,
-        stream: false,
-        chat_template_kwargs: { enable_thinking: false },
-        ...sampling,
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: transcript }
-        ]
-      })
+      body: JSON.stringify(requestBody)
     });
 
     if (!resp.ok) {

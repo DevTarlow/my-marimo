@@ -43,6 +43,7 @@ import {
   streamChat,
   undoReflection,
   updateSettings,
+  warmupLlm,
   type AppSettings,
   type AttachedTextFile,
   type ChatSearchMatch,
@@ -605,6 +606,9 @@ export const App: React.FC = () => {
       setMiniJarMode((prev) => {
         const next = !prev;
         setDesktopMiniJarMode(next, settingsRef.current.alwaysOnTop);
+        if (!next) {
+          void warmupLlm().catch(() => {});
+        }
         return next;
       });
     }).then((fn) => {
@@ -1194,7 +1198,10 @@ export const App: React.FC = () => {
         connected={llmStatus === null ? true : llmStatus.connected}
         stats={companionStats}
         timeOfDay={timeOfDay}
-        onExpand={() => handleToggleMiniJar(false)}
+        onExpand={() => {
+          handleToggleMiniJar(false);
+          void warmupLlm().catch(() => {});
+        }}
       />
     );
   }

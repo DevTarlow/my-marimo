@@ -500,6 +500,22 @@ export interface TrainingStats {
   adapters: string[];
 }
 
+export interface WarmupResult {
+  ok: boolean;
+  warmed: boolean;
+  skipped?: boolean;
+  elapsedMs: number;
+  backend: 'llama-server' | 'openai-compat' | 'none';
+  error?: string;
+}
+
+export function warmupLlm(force = false): Promise<WarmupResult> {
+  return requestJson<WarmupResult>('/api/warmup', {
+    method: 'POST',
+    body: JSON.stringify({ force })
+  });
+}
+
 export function getTrainingStats(): Promise<TrainingStats> {
   return requestJson<TrainingStats>('/api/training/stats');
 }

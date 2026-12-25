@@ -219,9 +219,253 @@ export function resolveSamplingParams(
   };
 }
 
+export const THINKING_MIN_MAX_NEW_TOKENS = 1280;
+export const THINKING_MAX_NEW_TOKENS_CAP = 4096;
+const LORA_CACHE_TTL_MS = 10_000;
+const WARMUP_COOLDOWN_MS = 10_000;
+
+export interface LlamaLoraSpec {
+  id: number;
+  scale: number;
+}
+
+export interface LoraAdapterEntry {
+  id: number;
+  path: string;
+  scale?: number;
+}
+
+export interface WarmupResult {
+  ok: boolean;
+  warmed: boolean;
+  skipped?: boolean;
+  elapsedMs: number;
+  backend: 'llama-server' | 'openai-compat' | 'none';
+  error?: string;
+}
+
+/** Derive the inference server root URL (without a trailing `/v1`) for llama-server endpoints. */
+export function resolveServerRootUrl(endpoint: string): string {
+  const normalized = normalizeEndpoint(endpoint);
+  return normalized.replace(/\/v1$/i, '');
+}
+
+const loraCache = new Map<string, { fetchedAt: number; supported: boolean; adapters: LoraAdapterEntry[] }>();
+const warmupState = new Map<string, { lastSuccessAt: number; inFlight?: Promise<WarmupResult> }>();
+
+export function clearLlmRuntimeCaches(): void {
+  loraCache.clear();
+  warmupState.clear();
+}
+
+function adapterMatchesName(entryPath: string, targetName: string): boolean {
+  const normEntry = entryPath.replace(/\\/g, '/').toLowerCase();
+  const normTarget = targetName.replace(/\\/g, '/').trim().toLowerCase();
+  if (!normTarget) return false;
+  const entryBase = normEntry.split('/').pop() ?? normEntry;
+  const targetBase = normTarget.split('/').pop() ?? normTarget;
+  return entryBase === targetBase || normEntry === normTarget || normEntry.endsWith(`/${normTarget}`);
+}
+
+/**
+ * Probes `llama-server`'s `GET /lora-adapters` endpoint and returns the per-request
+ * `lora` array when supported, or `undefined` for servers that do not expose it
+ * (LM Studio, Ollama, etc.). Cached briefly to avoid extra round trips per turn.
+ */
+export async function resolveLlamaLoraField(
+  endpoint: string,
+  activeLoraAdapter: string,
+  options?: { disableAdapter?: boolean; forceRefresh?: boolean; signal?: AbortSignal }
+): Promise<LlamaLoraSpec[] | undefined> {
+  const rootUrl = resolveServerRootUrl(endpoint);
+  const now = Date.now();
+  let cached = loraCache.get(rootUrl);
+
+  if (!cached || options?.forceRefresh || now - cached.fetchedAt > LORA_CACHE_TTL_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, controller.signal])
+      : controller.signal;
+    try {
+      const resp = await fetch(`${rootUrl}/lora-adapters`, { method: 'GET', signal });
+      if (!resp.ok) {
+        cached = { fetchedAt: now, supported: false, adapters: [] };
+      } else {
+        const raw = await resp.json().catch(() => null);
+        if (Array.isArray(raw)) {
+          const adapters: LoraAdapterEntry[] = raw
+            .filter(
+              (item): item is { id: number; path: string; scale?: number } =>
+                Boolean(
+                  item &&
+                    typeof item === 'object' &&
+                    typeof (item as { id?: unknown }).id === 'number' &&
+                    typeof (item as { path?: unknown }).path === 'string'
+                )
+            )
+            .map((item) => ({ id: item.id, path: item.path, scale: item.scale }));
+          cached = { fetchedAt: now, supported: true, adapters };
+        } else {
+          cached = { fetchedAt: now, supported: false, adapters: [] };
+        }
+      }
+    } catch {
+      cached = { fetchedAt: now, supported: false, adapters: [] };
+    } finally {
+      clearTimeout(timer);
+    }
+    loraCache.set(rootUrl, cached);
+  }
+
+  if (!cached.supported || cached.adapters.length === 0) {
+    return undefined;
+  }
+
+  // Bypass all pre-loaded adapters (used by reflection, summaries, and base-model chat).
+  if (options?.disableAdapter || !activeLoraAdapter.trim()) {
+    return [];
+  }
+
+  const matched = cached.adapters.find((entry) => adapterMatchesName(entry.path, activeLoraAdapter));
+  if (!matched) {
+    return [];
+  }
+  return [{ id: matched.id, scale: 1.0 }];
+}
+
+export function resolveThinkingMaxTokens(contextLimitTokens: number): number {
+  const scaled = Math.floor(contextLimitTokens * 0.25);
+  return Math.min(THINKING_MAX_NEW_TOKENS_CAP, Math.max(THINKING_MIN_MAX_NEW_TOKENS, scaled));
+}
+
+export async function warmupLlm(
+  settings: AppSettings,
+  options?: { force?: boolean }
+): Promise<WarmupResult> {
+  const endpoint = normalizeEndpoint(settings.endpoint);
+  const rootUrl = resolveServerRootUrl(endpoint);
+  const state = warmupState.get(endpoint) ?? { lastSuccessAt: 0 };
+
+  if (state.inFlight) {
+    return state.inFlight;
+  }
+  if (!options?.force && state.lastSuccessAt > 0 && Date.now() - state.lastSuccessAt < WARMUP_COOLDOWN_MS) {
+    return { ok: true, warmed: false, skipped: true, elapsedMs: 0, backend: 'none' };
+  }
+
+  const run = async (): Promise<WarmupResult> => {
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      // Native llama-server fast path (hits prompt cache / warms mmap in ~20ms when loaded).
+      const llamaResp = await fetch(`${rootUrl}/completion`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: settings.model,
+          prompt: ' ',
+          n_predict: 1,
+          temperature: 0.0,
+          stream: false
+        })
+      });
+
+      if (llamaResp.ok) {
+        state.lastSuccessAt = Date.now();
+        return {
+          ok: true,
+          warmed: true,
+          elapsedMs: Date.now() - startedAt,
+          backend: 'llama-server'
+        };
+      }
+
+      if (llamaResp.status !== 404 && llamaResp.status !== 405 && llamaResp.status !== 501) {
+        return {
+          ok: false,
+          warmed: false,
+          elapsedMs: Date.now() - startedAt,
+          backend: 'llama-server',
+          error: `Warm-up returned HTTP ${llamaResp.status}`
+        };
+      }
+
+      // OpenAI-compatible fallback (LM Studio, Ollama, etc.).
+      const oaResp = await fetch(`${endpoint}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: settings.model,
+          messages: [{ role: 'user', content: 'hi' }],
+          max_tokens: 1,
+          temperature: 0.0,
+          stream: false,
+          chat_template_kwargs: { enable_thinking: false }
+        })
+      });
+
+      if (oaResp.ok) {
+        state.lastSuccessAt = Date.now();
+        return {
+          ok: true,
+          warmed: true,
+          elapsedMs: Date.now() - startedAt,
+          backend: 'openai-compat'
+        };
+      }
+
+      return {
+        ok: false,
+        warmed: false,
+        elapsedMs: Date.now() - startedAt,
+        backend: 'openai-compat',
+        error: `Warm-up returned HTTP ${oaResp.status}`
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        warmed: false,
+        elapsedMs: Date.now() - startedAt,
+        backend: 'none',
+        error: isLlmUnreachableError(err)
+          ? formatLlmUnreachableMessage(endpoint)
+          : err instanceof Error
+            ? err.message
+            : String(err)
+      };
+    } finally {
+      clearTimeout(timer);
+      state.inFlight = undefined;
+    }
+  };
+
+  state.inFlight = run();
+  warmupState.set(endpoint, state);
+  return state.inFlight;
+}
+
 export function estimateTextTokens(text: string): number {
   if (!text) return 0;
-  return Math.ceil(text.length / 4);
+  let cjk = 0;
+  let other = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const isCjk =
+      (cp >= 0x3000 && cp <= 0x9fff) || // CJK punctuation + ideographs
+      (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul syllables
+      (cp >= 0xf900 && cp <= 0xfaff) || // CJK compatibility ideographs
+      (cp >= 0xff00 && cp <= 0xffef); // fullwidth forms
+    if (isCjk) {
+      cjk += 1;
+    } else {
+      other += 1;
+    }
+  }
+  return cjk + Math.ceil(other / 4);
 }
 
 /**
@@ -268,6 +512,10 @@ export function trimMessagesToContextBudget<T extends { role: string; content: s
   }
 
   const kept = keptReverse.reverse();
+  // MiniCPM5's chat template expects history to begin with a user turn.
+  while (kept.length > 1 && kept[0]?.role === 'assistant') {
+    kept.shift();
+  }
   return {
     messages: kept,
     trimmedCount: messages.length - kept.length
@@ -278,7 +526,7 @@ export function trimMessagesToContextBudget<T extends { role: string; content: s
  * Splits streamed assistant text around `<think>...</think>` tags even when
  * tag boundaries are split across multiple SSE chunks.
  */
-class ThinkStreamParser {
+export class ThinkStreamParser {
   private inThink = false;
   private buffer = '';
 
@@ -311,6 +559,16 @@ class ThinkStreamParser {
             events.push({ type: 'thinking', text: this.buffer.slice(0, closeIdx) });
           }
           this.buffer = this.buffer.slice(closeIdx + '</think>'.length);
+          // Eat the single blank-line break MiniCPM5 templates insert after </think>.
+          if (this.buffer.startsWith('\r\n\r\n')) {
+            this.buffer = this.buffer.slice(4);
+          } else if (this.buffer.startsWith('\n\n')) {
+            this.buffer = this.buffer.slice(2);
+          } else if (this.buffer.startsWith('\r\n')) {
+            this.buffer = this.buffer.slice(2);
+          } else if (this.buffer.startsWith('\n')) {
+            this.buffer = this.buffer.slice(1);
+          }
           this.inThink = false;
           continue;
         }
@@ -382,8 +640,17 @@ export async function runChatTurn(
 ): Promise<void> {
   const runId = crypto.randomUUID();
   const signal = abortController.signal;
+  const endpoint = normalizeEndpoint(settings.endpoint);
+  const loraField = await resolveLlamaLoraField(endpoint, settings.activeLoraAdapter, { signal });
+  const hasActivePersonaLora = Array.isArray(loraField) && loraField.length > 0;
+  // Persona LoRAs rarely carry <think> traces, so default thinking off when one is active
+  // unless the caller explicitly requested a mode.
   const enableThinking =
-    typeof input.enableThinking === 'boolean' ? input.enableThinking : settings.enableThinking;
+    typeof input.enableThinking === 'boolean'
+      ? input.enableThinking
+      : hasActivePersonaLora
+        ? false
+        : settings.enableThinking;
 
   const activeTools = getActiveTools(mcpManager, mcpConfig);
   const mcpSection = formatMcpRoutingSection(activeTools, mcpManager.getStatuses(mcpConfig));
@@ -435,7 +702,6 @@ export async function runChatTurn(
 
   writeSse(res, 'run_started', { runId, enableThinking, trimmedCount });
 
-  const endpoint = normalizeEndpoint(settings.endpoint);
   const sampling = resolveSamplingParams(settings, enableThinking);
 
   const MAX_TOOL_ROUNDS = 8;
@@ -459,6 +725,14 @@ export async function runChatTurn(
         },
         ...sampling
       };
+
+      if (enableThinking) {
+        payload.max_tokens = resolveThinkingMaxTokens(settings.contextLimitTokens);
+      }
+
+      if (loraField !== undefined) {
+        payload.lora = loraField;
+      }
 
       if (openAiTools.length > 0) {
         payload.tools = openAiTools;
@@ -791,29 +1065,36 @@ export async function wrapUpConversation(
 
   const endpoint = normalizeEndpoint(settings.endpoint);
   const sampling = resolveSamplingParams(settings, false);
+  const loraField = await resolveLlamaLoraField(endpoint, settings.activeLoraAdapter, {
+    disableAdapter: true
+  });
 
   let resp: globalThis.Response;
   try {
+    const bodyPayload: Record<string, unknown> = {
+      model: settings.model,
+      stream: false,
+      chat_template_kwargs: { enable_thinking: false },
+      ...sampling,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Summarize the conversation into 2 to 5 concise plain Markdown bullet points (- ...) capturing key decisions, takeaways, or follow-ups. Output only the bullet points with no intro or outro.'
+        },
+        {
+          role: 'user',
+          content: transcript
+        }
+      ]
+    };
+    if (loraField !== undefined) {
+      bodyPayload.lora = loraField;
+    }
     resp = await fetch(`${endpoint}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: settings.model,
-        stream: false,
-        chat_template_kwargs: { enable_thinking: false },
-        ...sampling,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'Summarize the conversation into 2 to 5 concise plain Markdown bullet points (- ...) capturing key decisions, takeaways, or follow-ups. Output only the bullet points with no intro or outro.'
-          },
-          {
-            role: 'user',
-            content: transcript
-          }
-        ]
-      })
+      body: JSON.stringify(bodyPayload)
     });
   } catch (err) {
     if (isLlmUnreachableError(err)) {
