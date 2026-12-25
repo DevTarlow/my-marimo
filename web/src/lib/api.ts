@@ -33,8 +33,13 @@ export interface SamplingOverrides {
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
+export type RuntimeMode = 'external' | 'managed';
+export type ModelProviderId = 'huggingface' | 'modelscope';
 
 export interface AppSettings {
+  runtimeMode: RuntimeMode;
+  managedModelPath: string;
+  onboardingCompleted: boolean;
   endpoint: string;
   model: string;
   contextLimitTokens: number;
@@ -514,6 +519,266 @@ export function warmupLlm(force = false): Promise<WarmupResult> {
     method: 'POST',
     body: JSON.stringify({ force })
   });
+}
+
+// ── Managed llama-server runtime, onboarding, and adapter APIs ─────────────
+
+export interface ModelPreset {
+  id: string;
+  label: string;
+  filename: string;
+  approxBytes: number;
+  description: string;
+  urls: Record<ModelProviderId, string>;
+}
+
+export interface LocalModelEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  source: 'managed-dir' | 'registered';
+}
+
+export interface AdapterListItem {
+  name: string;
+  path: string;
+  displayName: string;
+  aliases: string[];
+  sizeBytes: number;
+  preloaded: boolean;
+}
+
+export interface DownloadProgress {
+  active: boolean;
+  phase: 'idle' | 'start' | 'transfer' | 'done' | 'error' | 'cancelled';
+  filename?: string;
+  provider?: ModelProviderId;
+  bytesDone: number;
+  bytesTotal: number;
+  error?: string;
+  path?: string;
+}
+
+export interface BackendInfo {
+  available: Array<'metal' | 'cuda' | 'cpu'>;
+  recommended: 'metal' | 'cuda' | 'cpu';
+}
+
+export interface EnvCheckResult {
+  dataDir: string;
+  dataDirWritable: boolean;
+  freeBytes: number | null;
+  llamaServerFound: boolean;
+  llamaServerPath: string | null;
+  backend: BackendInfo;
+  modelCount: number;
+  adapterCount: number;
+  platform: string;
+  arch: string;
+}
+
+export interface ManagedLlamaStatus {
+  found: boolean;
+  binaryPath: string | null;
+  running: boolean;
+  port: number | null;
+  endpoint: string | null;
+  modelPath: string | null;
+  modelName: string | null;
+  loadedAdapters: string[];
+  backend: BackendInfo;
+  lastStderr: string[];
+}
+
+export interface RuntimeStatusResponse {
+  mode: RuntimeMode;
+  managedModelPath: string;
+  onboardingCompleted: boolean;
+  presets: ModelPreset[];
+  llamaServer: ManagedLlamaStatus;
+  models: LocalModelEntry[];
+  adapters: AdapterListItem[];
+  download: DownloadProgress;
+}
+
+export function getEnvCheck(): Promise<EnvCheckResult> {
+  return requestJson<EnvCheckResult>('/api/runtime/env-check');
+}
+
+export function getRuntimeStatus(): Promise<RuntimeStatusResponse> {
+  return requestJson<RuntimeStatusResponse>('/api/runtime/status');
+}
+
+export function setRuntimeMode(
+  mode: RuntimeMode,
+  endpoint?: string
+): Promise<{ ok: boolean; settings: AppSettings; llamaServer: ManagedLlamaStatus }> {
+  return requestJson('/api/runtime/mode', {
+    method: 'POST',
+    body: JSON.stringify({ mode, endpoint })
+  });
+}
+
+export function startManagedRuntime(
+  modelPath?: string
+): Promise<{ ok: boolean; settings: AppSettings; llamaServer: ManagedLlamaStatus }> {
+  return requestJson('/api/runtime/start', {
+    method: 'POST',
+    body: JSON.stringify({ modelPath })
+  });
+}
+
+export function stopManagedRuntime(): Promise<{ ok: boolean; llamaServer: ManagedLlamaStatus }> {
+  return requestJson('/api/runtime/stop', { method: 'POST' });
+}
+
+export function registerLocalModelPath(
+  modelPath: string
+): Promise<{ ok: boolean; model: LocalModelEntry; settings: AppSettings }> {
+  return requestJson('/api/runtime/models/register', {
+    method: 'POST',
+    body: JSON.stringify({ path: modelPath })
+  });
+}
+
+export function cancelModelDownload(): Promise<{ ok: boolean; cancelled: boolean }> {
+  return requestJson('/api/runtime/models/download/cancel', { method: 'POST' });
+}
+
+export async function downloadModelPreset(
+  params: {
+    presetId?: string;
+    provider?: ModelProviderId;
+    url?: string;
+    filename?: string;
+  },
+  onProgress: (progress: DownloadProgress) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  const resp = await fetch(`${getApiBaseUrl()}/api/runtime/models/download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+    signal
+  });
+
+  if (!resp.ok || !resp.body) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(errText || `Download failed (${resp.status})`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let savedPath = '';
+  let streamError = '';
+
+  const dispatch = (rawBlock: string) => {
+    const lines = rawBlock.split(/\r?\n/);
+    let eventType = 'message';
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trim());
+    }
+    if (dataLines.length === 0) return;
+    try {
+      const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+      if (eventType === 'progress') {
+        onProgress(parsed as unknown as DownloadProgress);
+      } else if (eventType === 'done' && typeof parsed.path === 'string') {
+        savedPath = parsed.path;
+      } else if (eventType === 'error' && typeof parsed.message === 'string') {
+        streamError = parsed.message;
+      }
+    } catch {
+      // ignore malformed SSE JSON
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(/\r?\n\r?\n/);
+    buffer = blocks.pop() ?? '';
+    for (const block of blocks) {
+      if (block.trim()) dispatch(block);
+    }
+  }
+  if (buffer.trim()) dispatch(buffer);
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  if (!savedPath) {
+    throw new Error('Download ended without a saved model path.');
+  }
+  return savedPath;
+}
+
+export function reloadManagedAdapters(): Promise<{
+  ok: boolean;
+  reloaded: boolean;
+  llamaServer: ManagedLlamaStatus;
+}> {
+  return requestJson('/api/runtime/adapters/reload', { method: 'POST' });
+}
+
+export function listAdapters(): Promise<{
+  adapters: AdapterListItem[];
+  activeLoraAdapter: string;
+}> {
+  return requestJson('/api/adapters');
+}
+
+export async function uploadAdapterGguf(
+  file: File,
+  options?: { displayName?: string; aliases?: string }
+): Promise<{ ok: boolean; adapter: AdapterListItem }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+    'X-Adapter-Filename': file.name
+  };
+  if (options?.displayName?.trim()) {
+    headers['X-Adapter-Display-Name'] = options.displayName.trim();
+  }
+  if (options?.aliases?.trim()) {
+    headers['X-Adapter-Aliases'] = options.aliases.trim();
+  }
+  const resp = await fetch(`${getApiBaseUrl()}/api/adapters/upload`, {
+    method: 'POST',
+    headers,
+    body: file
+  });
+  if (!resp.ok) {
+    const body = (await resp.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Adapter upload failed (${resp.status})`);
+  }
+  return (await resp.json()) as { ok: boolean; adapter: AdapterListItem };
+}
+
+export function updateAdapterMeta(
+  name: string,
+  patch: { displayName?: string; aliases?: string[] }
+): Promise<{ ok: boolean }> {
+  return requestJson(`/api/adapters/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch)
+  });
+}
+
+export function deleteAdapter(name: string): Promise<{ ok: boolean; deleted: boolean }> {
+  return requestJson(`/api/adapters/${encodeURIComponent(name)}`, { method: 'DELETE' });
+}
+
+export function completeOnboarding(): Promise<{ ok: boolean; settings: AppSettings }> {
+  return requestJson('/api/runtime/onboarding/complete', { method: 'POST' });
+}
+
+export function resetOnboarding(): Promise<{ ok: boolean; settings: AppSettings }> {
+  return requestJson('/api/runtime/onboarding/reset', { method: 'POST' });
 }
 
 export function getTrainingStats(): Promise<TrainingStats> {

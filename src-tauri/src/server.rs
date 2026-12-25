@@ -385,7 +385,26 @@ pub fn ensure_server_running<R: Runtime>(
         .args(&spec.args)
         .env("HOST", "127.0.0.1")
         .env("PORT", port.to_string())
+        .env("MARIMO_PARENT_PID", std::process::id().to_string())
         .stdin(Stdio::null());
+
+    // On Linux, ask the kernel to send SIGTERM to the managed Node server the
+    // moment this Tauri process dies (even on SIGKILL), avoiding orphaned servers.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        const PR_SET_PDEATHSIG: i32 = 1;
+        const SIGTERM: usize = 15;
+        extern "C" {
+            fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
+        }
+        unsafe {
+            cmd.pre_exec(|| {
+                prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
+                Ok(())
+            });
+        }
+    }
 
     if let Some(dir) = data_dir {
         cmd.env("MARIMO_DATA_DIR", dir);

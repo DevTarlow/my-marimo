@@ -1,14 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, Plus, RefreshCw, Trash2, Volume2, X } from 'lucide-react';
+import { Check, Copy, Download, Play, Plus, RefreshCw, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
 import {
   clearTrainingData,
+  deleteAdapter,
   getLlmStatus,
   getMcpState,
+  getRuntimeStatus,
   getTrainingExportUrl,
   getTrainingStats,
   refreshMcp,
+  reloadManagedAdapters,
   saveMcpConfig,
+  setRuntimeMode,
+  startManagedRuntime,
+  stopManagedRuntime,
   updateSettings,
+  uploadAdapterGguf,
+  type AdapterListItem,
   type AppSettings,
   type GrowthFeedbackMode,
   type LlmStatus,
@@ -16,6 +24,7 @@ import {
   type McpStateResponse,
   type NotificationSound,
   type ReflectionDetailLevel,
+  type RuntimeStatusResponse,
   type TrainingStats
 } from '../lib/api';
 import { previewReminderSound } from '../lib/alerts';
@@ -26,6 +35,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSettingsUpdated: (next: AppSettings) => void;
   onStatusUpdated: (status: LlmStatus) => void;
+  onOpenSetupGuide?: () => void;
 }
 
 function parseKeyValueLines(raw: string): Record<string, string> | undefined {
@@ -46,7 +56,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onClose,
   onSettingsUpdated,
-  onStatusUpdated
+  onStatusUpdated,
+  onOpenSetupGuide
 }) => {
   const [endpoint, setEndpoint] = useState(settings.endpoint);
   const [model, setModel] = useState(settings.model);
@@ -65,6 +76,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [trainingStats, setTrainingStats] = useState<TrainingStats | null>(null);
   const [confirmClearTraining, setConfirmClearTraining] = useState(false);
   const [copiedLoraCmd, setCopiedLoraCmd] = useState(false);
+  const [runtimeState, setRuntimeState] = useState<RuntimeStatusResponse | null>(null);
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [selectedModelPath, setSelectedModelPath] = useState(settings.managedModelPath);
+  const [adapterError, setAdapterError] = useState<string | null>(null);
+  const [adapterUploading, setAdapterUploading] = useState(false);
   const [reminderAlertsEnabled, setReminderAlertsEnabled] = useState(settings.reminderAlertsEnabled);
   const [muteReminderSound, setMuteReminderSound] = useState(settings.muteReminderSound);
   const [notificationSound, setNotificationSound] = useState<NotificationSound>(
@@ -160,6 +177,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
     setTestResult(null);
     setMcpError(null);
+    setRuntimeError(null);
+    setAdapterError(null);
+    setSelectedModelPath(settings.managedModelPath);
 
     getMcpState()
       .then(setMcpState)
@@ -168,6 +188,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     getTrainingStats()
       .then(setTrainingStats)
       .catch(() => setTrainingStats(null));
+
+    getRuntimeStatus()
+      .then((rs) => {
+        setRuntimeState(rs);
+        if (!settings.managedModelPath && rs.models.length > 0) {
+          setSelectedModelPath(rs.models[0].path);
+        }
+      })
+      .catch(() => setRuntimeState(null));
   }, [open, settings]);
 
   if (!open) return null;
@@ -281,6 +310,98 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onSettingsUpdated(updated);
     } catch {
       // keep optimistic selection if save fails
+    }
+  };
+
+  const handleRuntimeModeSwitch = async (nextMode: 'external' | 'managed') => {
+    setRuntimeError(null);
+    setRuntimeBusy(true);
+    try {
+      const resp = await setRuntimeMode(nextMode);
+      onSettingsUpdated(resp.settings);
+      const refreshed = await getRuntimeStatus();
+      setRuntimeState(refreshed);
+      const status = await getLlmStatus();
+      onStatusUpdated(status);
+    } catch (err) {
+      setRuntimeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy(false);
+    }
+  };
+
+  const handleStartManaged = async () => {
+    setRuntimeError(null);
+    setRuntimeBusy(true);
+    try {
+      const resp = await startManagedRuntime(selectedModelPath || undefined);
+      setEndpoint(resp.settings.endpoint);
+      onSettingsUpdated(resp.settings);
+      const refreshed = await getRuntimeStatus();
+      setRuntimeState(refreshed);
+      const status = await getLlmStatus();
+      onStatusUpdated(status);
+    } catch (err) {
+      setRuntimeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy(false);
+    }
+  };
+
+  const handleStopManaged = async () => {
+    setRuntimeError(null);
+    setRuntimeBusy(true);
+    try {
+      await stopManagedRuntime();
+      const refreshed = await getRuntimeStatus();
+      setRuntimeState(refreshed);
+      const status = await getLlmStatus();
+      onStatusUpdated(status);
+    } catch (err) {
+      setRuntimeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy(false);
+    }
+  };
+
+  const handleAdapterUpload = async (file: File | null) => {
+    if (!file) return;
+    setAdapterError(null);
+    setAdapterUploading(true);
+    try {
+      await uploadAdapterGguf(file);
+      const [refreshed, stats] = await Promise.all([getRuntimeStatus(), getTrainingStats()]);
+      setRuntimeState(refreshed);
+      setTrainingStats(stats);
+      if (refreshed.llamaServer.running) {
+        await reloadManagedAdapters();
+        const afterReload = await getRuntimeStatus();
+        setRuntimeState(afterReload);
+      }
+    } catch (err) {
+      setAdapterError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAdapterUploading(false);
+    }
+  };
+
+  const handleDeleteAdapter = async (adapter: AdapterListItem) => {
+    setAdapterError(null);
+    try {
+      await deleteAdapter(adapter.name);
+      if (activeLoraAdapter.toLowerCase() === adapter.name.toLowerCase()) {
+        await handleDevUpdate({ activeLoraAdapter: '' });
+      }
+      const [refreshed, stats] = await Promise.all([getRuntimeStatus(), getTrainingStats()]);
+      setRuntimeState(refreshed);
+      setTrainingStats(stats);
+      if (refreshed.llamaServer.running) {
+        await reloadManagedAdapters();
+        const afterReload = await getRuntimeStatus();
+        setRuntimeState(afterReload);
+      }
+    } catch (err) {
+      setAdapterError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -461,8 +582,97 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="panel-body">
-          {/* Local Model Connection */}
+          {/* Local Model Runtime & Connection */}
           <div className="section-card">
+            <div className="section-title-row">
+              <h4>Local Runtime</h4>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`pill-btn ${settings.runtimeMode === 'external' ? 'active' : ''}`}
+                  onClick={() => void handleRuntimeModeSwitch('external')}
+                  disabled={runtimeBusy}
+                >
+                  External Server
+                </button>
+                <button
+                  type="button"
+                  className={`pill-btn ${settings.runtimeMode === 'managed' ? 'active' : ''}`}
+                  onClick={() => void handleRuntimeModeSwitch('managed')}
+                  disabled={runtimeBusy}
+                >
+                  Managed llama-server
+                </button>
+                {onOpenSetupGuide && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={onOpenSetupGuide}
+                    disabled={runtimeBusy}
+                  >
+                    Setup Guide
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {runtimeError && (
+              <div className="onboarding-error">
+                <span>{runtimeError}</span>
+              </div>
+            )}
+
+            {settings.runtimeMode === 'managed' && runtimeState && (
+              <div className="field-group" style={{ marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="muted-note">
+                    {runtimeState.llamaServer.running
+                      ? `Running on :${runtimeState.llamaServer.port} (${runtimeState.llamaServer.modelName})`
+                      : runtimeState.llamaServer.found
+                        ? `Stopped · ready (${runtimeState.llamaServer.backend.recommended.toUpperCase()})`
+                        : 'llama-server binary not found (add to data/bin/ or PATH)'}
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {runtimeState.llamaServer.running ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => void handleStopManaged()}
+                        disabled={runtimeBusy}
+                      >
+                        <Square size={12} />
+                        Stop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleStartManaged()}
+                        disabled={runtimeBusy || !runtimeState.llamaServer.found}
+                      >
+                        <Play size={12} />
+                        Start
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {runtimeState.models.length > 0 && (
+                  <select
+                    className="text-input"
+                    value={selectedModelPath}
+                    onChange={(e) => setSelectedModelPath(e.target.value)}
+                    disabled={runtimeBusy}
+                  >
+                    {runtimeState.models.map((m) => (
+                      <option key={m.path} value={m.path}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
             <div className="section-title-row">
               <h4>Local LLM Endpoint</h4>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -1182,7 +1392,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="field-group">
-              <label htmlFor="lora-adapter-select">GGUF LoRA Adapter (data/adapters/*.gguf)</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label htmlFor="lora-adapter-select">GGUF LoRA Adapter (data/adapters/*.gguf)</label>
+                <label className="btn" style={{ cursor: adapterUploading ? 'wait' : 'pointer', fontSize: '0.76rem', padding: '4px 8px' }}>
+                  <Upload size={12} />
+                  {adapterUploading ? 'Uploading...' : 'Upload .gguf'}
+                  <input
+                    type="file"
+                    accept=".gguf"
+                    style={{ display: 'none' }}
+                    disabled={adapterUploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      e.target.value = '';
+                      void handleAdapterUpload(f);
+                    }}
+                  />
+                </label>
+              </div>
               <select
                 id="lora-adapter-select"
                 className="text-input"
@@ -1190,18 +1417,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => void handleDevUpdate({ activeLoraAdapter: e.target.value })}
               >
                 <option value="">Base MiniCPM5-2B (no adapter)</option>
-                {(trainingStats?.adapters ?? []).map((name) => (
-                  <option key={name} value={name}>
-                    {name}
+                {(runtimeState?.adapters ?? []).map((ad) => (
+                  <option key={ad.name} value={ad.name}>
+                    {ad.displayName}{ad.preloaded ? ' (loaded)' : ''}
                   </option>
                 ))}
+                {!runtimeState &&
+                  (trainingStats?.adapters ?? []).map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
               </select>
+              {adapterError && <div className="onboarding-error"><span>{adapterError}</span></div>}
+              {runtimeState && runtimeState.adapters.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                  {runtimeState.adapters.map((ad) => (
+                    <div
+                      key={ad.name}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: '0.76rem'
+                      }}
+                    >
+                      <span className="muted-note">
+                        <strong>{ad.displayName}</strong> · {ad.name}
+                        {ad.aliases.length > 0 ? ` (${ad.aliases.join(', ')})` : ''}
+                        {ad.preloaded ? ' · live' : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => void handleDeleteAdapter(ad)}
+                        title={`Delete ${ad.name}`}
+                        aria-label={`Delete ${ad.name}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <span className="muted-note">
-                Drop a converted <code>.gguf</code> LoRA from{' '}
+                Upload or drop a converted <code>.gguf</code> LoRA from{' '}
                 <code>convert_lora_to_gguf.py --base openbmb/MiniCPM5-2B</code> into{' '}
-                <code>data/adapters/</code> (see <code>docs/FINETUNE.md</code>).
+                <code>data/adapters/</code>. On <code>llama-server</code>, active adapters route
+                per-request while reflection and summaries stay on the base model.
               </span>
-              {activeLoraAdapter && (
+              {activeLoraAdapter && settings.runtimeMode === 'external' && (
                 <div className="code-box" style={{ marginTop: 4 }}>
                   {`llama-server -hf openbmb/MiniCPM5-2B-GGUF:Q8_0 --lora data/adapters/${activeLoraAdapter} -c 8192 --jinja --min-p 0 --host 127.0.0.1 --port 8080`}
                   <button

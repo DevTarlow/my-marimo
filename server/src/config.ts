@@ -26,12 +26,16 @@ export interface SamplingOverrides {
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
+export type RuntimeMode = 'external' | 'managed';
 
 export const MIN_CONTEXT_LIMIT_TOKENS = 2048;
 export const DEFAULT_CONTEXT_LIMIT_TOKENS = 8192;
 export const MAX_CONTEXT_LIMIT_TOKENS = 131072;
 
 export interface AppSettings {
+  runtimeMode: RuntimeMode;
+  managedModelPath: string;
+  onboardingCompleted: boolean;
   endpoint: string;
   model: string;
   contextLimitTokens: number;
@@ -71,6 +75,9 @@ export interface McpConfig {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  runtimeMode: 'external',
+  managedModelPath: '',
+  onboardingCompleted: false,
   endpoint: 'http://127.0.0.1:8080/v1',
   model: 'MiniCPM5-2B',
   contextLimitTokens: DEFAULT_CONTEXT_LIMIT_TOKENS,
@@ -170,6 +177,13 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
     typeof raw.useCustomSampling === 'boolean' ? raw.useCustomSampling : hasDirectOverrides;
 
   return {
+    runtimeMode: raw.runtimeMode === 'managed' ? 'managed' : 'external',
+    managedModelPath:
+      typeof raw.managedModelPath === 'string' ? raw.managedModelPath.trim() : '',
+    onboardingCompleted:
+      typeof raw.onboardingCompleted === 'boolean'
+        ? raw.onboardingCompleted
+        : DEFAULT_SETTINGS.onboardingCompleted,
     endpoint:
       typeof raw.endpoint === 'string' && raw.endpoint.trim()
         ? normalizeEndpoint(raw.endpoint)

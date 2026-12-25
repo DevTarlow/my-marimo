@@ -56,7 +56,27 @@ import {
   ReflectionTimeoutError,
   undoReflectionSnapshot
 } from './reflection.js';
-import { formatMcpRoutingSection, getActiveTools, toOpenAiTools } from './tools.js';
+import {
+  formatMcpRoutingSection,
+  getActiveTools,
+  toOpenAiTools
+} from './tools.js';
+import {
+  cleanupStaleLlamaServer,
+  ParentWatchdog
+} from './lifecycle.js';
+import {
+  LlamaServerManager,
+  MODEL_PRESETS,
+  deleteAdapterFile,
+  listAdaptersWithManifest,
+  listLocalModels,
+  registerLocalModel,
+  runEnvCheck,
+  saveAdapterFile,
+  updateAdapterMetadata,
+  type ModelProviderId
+} from './runtime.js';
 import {
   clearTrainingLogs,
   exportTrainingJsonl,
@@ -83,12 +103,18 @@ app.use(
       callback(null, !origin || isAllowedOrigin(origin));
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type']
+    allowedHeaders: [
+      'Content-Type',
+      'X-Adapter-Filename',
+      'X-Adapter-Display-Name',
+      'X-Adapter-Aliases'
+    ]
   })
 );
 app.use(express.json({ limit: '2mb' }));
 
 const mcpManager = new McpManager();
+const llamaManager = new LlamaServerManager();
 
 app.get('/api/health', async (_req, res) => {
   const mcpConfig = await loadMcpConfig();
@@ -120,6 +146,248 @@ app.post('/api/warmup', async (req, res) => {
   const force = req.body && (req.body as { force?: unknown }).force === true;
   const result = await warmupLlm(settings, { force });
   res.json(result);
+});
+
+// ── Managed llama-server runtime, onboarding, and adapter routes ───────────
+
+app.get('/api/runtime/env-check', async (_req, res) => {
+  try {
+    const result = await runEnvCheck();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/runtime/status', async (_req, res) => {
+  try {
+    const settings = await loadSettings();
+    const llamaServer = llamaManager.getStatus();
+    const [models, adapters] = await Promise.all([
+      listLocalModels(),
+      listAdaptersWithManifest(llamaServer.loadedAdapters)
+    ]);
+    res.json({
+      mode: settings.runtimeMode,
+      managedModelPath: settings.managedModelPath,
+      onboardingCompleted: settings.onboardingCompleted,
+      presets: MODEL_PRESETS,
+      llamaServer,
+      models,
+      adapters,
+      download: llamaManager.getDownloadProgress()
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/mode', async (req, res) => {
+  try {
+    const { mode, endpoint } = (req.body ?? {}) as { mode?: string; endpoint?: string };
+    if (mode !== 'managed' && mode !== 'external') {
+      res.status(400).json({ error: '"mode" must be "managed" or "external".' });
+      return;
+    }
+    const patch: Partial<AppSettings> = { runtimeMode: mode };
+    if (typeof endpoint === 'string' && endpoint.trim()) {
+      patch.endpoint = endpoint.trim();
+    }
+    if (mode === 'external') {
+      await llamaManager.stop();
+    }
+    const saved = await saveSettings(patch);
+    res.json({ ok: true, settings: saved, llamaServer: llamaManager.getStatus() });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/start', async (req, res) => {
+  try {
+    const { modelPath } = (req.body ?? {}) as { modelPath?: string };
+    const settings = await loadSettings();
+    const status = await llamaManager.start(settings, modelPath);
+    const updated = await saveSettings({
+      runtimeMode: 'managed',
+      managedModelPath: status.modelPath ?? settings.managedModelPath,
+      endpoint: status.endpoint ?? settings.endpoint
+    });
+    void warmupLlm(updated, { force: true }).catch(() => {});
+    res.json({ ok: true, settings: updated, llamaServer: status });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/stop', async (_req, res) => {
+  try {
+    await llamaManager.stop();
+    res.json({ ok: true, llamaServer: llamaManager.getStatus() });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/models/register', async (req, res) => {
+  try {
+    const { path: modelPath } = (req.body ?? {}) as { path?: string };
+    const entry = await registerLocalModel(typeof modelPath === 'string' ? modelPath : '');
+    const saved = await saveSettings({ managedModelPath: entry.path });
+    res.json({ ok: true, model: entry, settings: saved });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/models/download', async (req, res) => {
+  const { presetId, provider, url, filename } = (req.body ?? {}) as {
+    presetId?: string;
+    provider?: ModelProviderId;
+    url?: string;
+    filename?: string;
+  };
+  const safeProvider: ModelProviderId = provider === 'modelscope' ? 'modelscope' : 'huggingface';
+  const preset = presetId ? MODEL_PRESETS.find((p) => p.id === presetId) : MODEL_PRESETS[0];
+  const resolvedUrl =
+    typeof url === 'string' && url.trim() ? url.trim() : preset?.urls[safeProvider];
+  const resolvedFilename =
+    typeof filename === 'string' && filename.trim() ? filename.trim() : preset?.filename;
+
+  if (!resolvedUrl || !resolvedFilename) {
+    res.status(400).json({ error: 'Valid presetId or custom url + filename is required.' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (event: string, data: unknown) => {
+    if (!res.writableEnded) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+  };
+
+  try {
+    const savedPath = await llamaManager.startDownload({
+      url: resolvedUrl,
+      filename: resolvedFilename,
+      provider: safeProvider,
+      onProgress: (progress) => sendEvent('progress', progress)
+    });
+    await saveSettings({ managedModelPath: savedPath });
+    sendEvent('done', { ok: true, path: savedPath });
+  } catch (err) {
+    sendEvent('error', { message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+app.post('/api/runtime/models/download/cancel', (_req, res) => {
+  const cancelled = llamaManager.cancelDownload();
+  res.json({ ok: true, cancelled });
+});
+
+app.post('/api/runtime/adapters/reload', async (_req, res) => {
+  try {
+    const current = llamaManager.getStatus();
+    if (!current.running) {
+      res.json({ ok: true, reloaded: false, llamaServer: current });
+      return;
+    }
+    const settings = await loadSettings();
+    const restarted = await llamaManager.start(settings, current.modelPath ?? undefined);
+    res.json({ ok: true, reloaded: true, llamaServer: restarted });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/onboarding/complete', async (_req, res) => {
+  try {
+    const saved = await saveSettings({ onboardingCompleted: true });
+    res.json({ ok: true, settings: saved });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post('/api/runtime/onboarding/reset', async (_req, res) => {
+  try {
+    const saved = await saveSettings({ onboardingCompleted: false });
+    res.json({ ok: true, settings: saved });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/adapters', async (_req, res) => {
+  try {
+    const adapters = await listAdaptersWithManifest(llamaManager.getLoadedAdapters());
+    const settings = await loadSettings();
+    res.json({ adapters, activeLoraAdapter: settings.activeLoraAdapter });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post(
+  '/api/adapters/upload',
+  express.raw({ type: 'application/octet-stream', limit: '256mb' }),
+  async (req, res) => {
+    try {
+      const rawName = String(req.headers['x-adapter-filename'] ?? '').trim();
+      const displayName = String(req.headers['x-adapter-display-name'] ?? '').trim();
+      const aliasesHeader = String(req.headers['x-adapter-aliases'] ?? '').trim();
+      const aliases = aliasesHeader
+        ? aliasesHeader
+            .split(',')
+            .map((a) => a.trim())
+            .filter(Boolean)
+        : [];
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const adapter = await saveAdapterFile({
+        filename: rawName,
+        buffer,
+        displayName,
+        aliases
+      });
+      res.json({ ok: true, adapter });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+);
+
+app.put('/api/adapters/:name', async (req, res) => {
+  try {
+    const { displayName, aliases } = (req.body ?? {}) as {
+      displayName?: string;
+      aliases?: string[];
+    };
+    const updated = await updateAdapterMetadata(req.params.name, { displayName, aliases });
+    res.json({ ok: true, entry: updated });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.delete('/api/adapters/:name', async (req, res) => {
+  try {
+    const deleted = await deleteAdapterFile(req.params.name);
+    const settings = await loadSettings();
+    if (settings.activeLoraAdapter.toLowerCase() === req.params.name.toLowerCase()) {
+      await saveSettings({ activeLoraAdapter: '' });
+    }
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 app.get('/api/settings', async (_req, res) => {
@@ -601,24 +869,58 @@ app.delete('/api/training', async (_req, res) => {
 
 async function start(): Promise<void> {
   await ensureDataDir();
-  const [, mcpConfig] = await Promise.all([loadSettings(), loadMcpConfig()]);
+  const [settings, mcpConfig] = await Promise.all([loadSettings(), loadMcpConfig()]);
 
   const server = app.listen(PORT, HOST, () => {
     console.log(`My Marimo server listening on http://${HOST}:${PORT}`);
   });
+
+  // Reap any orphaned llama-server left over from a previous crashed run.
+  void cleanupStaleLlamaServer()
+    .then(async (res) => {
+      if (res.reaped && res.pid) {
+        console.log(`[runtime] Reaped stale llama-server pid=${res.pid}`);
+      }
+      if (settings.runtimeMode === 'managed' && settings.managedModelPath) {
+        try {
+          const status = await llamaManager.start(settings);
+          if (status.endpoint && status.endpoint !== settings.endpoint) {
+            await saveSettings({ endpoint: status.endpoint });
+          }
+          console.log(`[runtime] Managed llama-server ready at ${status.endpoint}`);
+        } catch (err) {
+          console.error('[runtime] Managed llama-server auto-start failed:', err);
+        }
+      }
+    })
+    .catch((err) => {
+      console.error('[runtime] Stale llama-server cleanup failed:', err);
+    });
 
   // Sync enabled MCP servers in background so HTTP readiness is immediate.
   mcpManager.sync(mcpConfig).catch((err) => {
     console.error('Initial MCP sync failed:', err);
   });
 
+  let shuttingDown = false;
   const shutdown = async () => {
-    await mcpManager.disconnectAll();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    watchdog.stop();
+    await Promise.allSettled([llamaManager.stop(), mcpManager.disconnectAll()]);
     server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  const parentPid = Number(process.env.MARIMO_PARENT_PID);
+  const watchdog = new ParentWatchdog(parentPid, () => {
+    console.warn(`[lifecycle] Parent pid=${parentPid} exited; shutting down.`);
+    void shutdown();
+  });
+  watchdog.start();
+
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
 }
 
 start().catch((err) => {

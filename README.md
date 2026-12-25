@@ -65,9 +65,11 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `HOST` | `127.0.0.1` | Address the server binds to. |
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
+| `MARIMO_LLAMA_SERVER` | auto-detected (`data/bin/` or `PATH`) | Optional path override for the `llama-server` binary used in Managed mode. |
+| `MARIMO_PARENT_PID` | unset (set by Tauri) | Parent shell PID monitored by the server watchdog to prevent orphaned Node/`llama-server` processes. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for the reflection model call; a stalled endpoint returns a retryable timeout error. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
-| `data/settings.json` | generated defaults | Endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, development fine-tune capture toggle, active GGUF LoRA adapter, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
+| `data/settings.json` | generated defaults | Runtime mode (`external` / `managed`), managed model path, onboarding completion flag, endpoint, model ID, context budget (`8192` default), default thinking mode, no-think prefill option, sampling overrides, theme, always-on-top pin, development fine-tune capture toggle, active GGUF LoRA adapter, learning update mode (`review` / `auto-summary` / `quiet`), reflection detail (`concise` / `detailed`), reminder alerts toggle, sound mute, sound & volume. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 | `data/desktop.json` | `{"shortcut":"CommandOrControl+Shift+M"}` | Tauri desktop shell config (global summon shortcut). |
 
@@ -83,7 +85,9 @@ Everything the bot knows lives in `data/`:
 - `notes/YYYY-MM-DD.md`: daily notes, one file per day.
 - `chats/*.json`: persistent conversation threads (automatically migrated once from browser `localStorage`).
 - `training/sft.jsonl` and `training/dpo.jsonl`: opt-in fine-tune dataset logs captured when **Settings → Development → Enable fine-tune dataset capture** is turned on.
-- `adapters/*.gguf`: optional local GGUF LoRA adapters for `MiniCPM5-2B` (see [docs/FINETUNE.md](./docs/FINETUNE.md)).
+- `adapters/*.gguf` and `adapters/.manifest.json`: optional local GGUF LoRA adapters (uploadable in Settings with display names and aliases; see [docs/FINETUNE.md](./docs/FINETUNE.md)).
+- `models/*.gguf` and `bin/llama-server`: optional managed `llama-server` binary and downloaded/resumable GGUF model weights (`.part` temp files are renamed atomically on completion).
+- `runtime-state.json` and `llama-server.pid`: registered local model paths and orphan-cleanup PID tracking for managed `llama-server`.
 - `skills/*/SKILL.md`: personal on-demand skills with YAML frontmatter (`name`, `description`). Only a 1-line catalog stays in context; `load_skill` loads full instructions when needed. See `skills.example/` for starter templates.
 - `settings.json`, `mcp.json`, and `desktop.json`: app, MCP, and Tauri desktop shortcut config.
 
@@ -201,4 +205,4 @@ There is no lint script in `package.json` yet.
 ## Acknowledgments
 
 - Model weights and MiniCPM5 inference guidance come from [OpenBMB](https://github.com/OpenBMB/MiniCPM).
-- Selected concepts (per-request `llama-server` LoRA routing and adapter bypass for utility calls, `/api/warmup` pre-warming, CJK-aware context trimming with leading-assistant guards, and post-`</think>` stream cleanup) were inspired by [OpenBMB/MiniCPM-Desk-Pet](https://github.com/OpenBMB/MiniCPM-Desk-Pet) (AGPL-3.0-only). All code in My Marimo is written independently for its Tauri/Node/React stack.
+- Selected concepts (per-request `llama-server` LoRA routing and adapter bypass for utility calls, `/api/warmup` pre-warming, CJK-aware context trimming with leading-assistant guards, post-`</think>` stream cleanup, managed `llama-server` subprocess lifecycle with orphan cleanup, atomic resumable `.part` downloads, and adapter manifest uploads) were inspired by [OpenBMB/MiniCPM-Desk-Pet](https://github.com/OpenBMB/MiniCPM-Desk-Pet) (AGPL-3.0-only). All code in My Marimo is written independently for its Tauri/Node/React stack.

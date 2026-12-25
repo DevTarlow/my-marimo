@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marimo-runtime-test-'));
+process.env.MARIMO_DATA_DIR = tmpDir;
+
+const config = await import('./config.js');
+const lifecycle = await import('./lifecycle.js');
+const runtime = await import('./runtime.js');
+
+before(async () => {
+  await runtime.ensureRuntimeDirs();
+});
+
+after(async () => {
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+describe('runtime config sanitization', () => {
+  it('defaults and validates runtimeMode, managedModelPath, and onboardingCompleted', () => {
+    const defaults = config.sanitizeSettings({});
+    assert.equal(defaults.runtimeMode, 'external');
+    assert.equal(defaults.managedModelPath, '');
+    assert.equal(defaults.onboardingCompleted, false);
+
+    const managed = config.sanitizeSettings({
+      runtimeMode: 'managed',
+      managedModelPath: '  /tmp/model.gguf  ',
+      onboardingCompleted: true
+    });
+    assert.equal(managed.runtimeMode, 'managed');
+    assert.equal(managed.managedModelPath, '/tmp/model.gguf');
+    assert.equal(managed.onboardingCompleted, true);
+
+    const invalid = config.sanitizeSettings({
+      runtimeMode: 'cloud' as unknown as 'external'
+    });
+    assert.equal(invalid.runtimeMode, 'external');
+  });
+});
+
+describe('process lifecycle helpers', () => {
+  it('writes, reads, and clears PID files and cleans dead stale entries', async () => {
+    const pidFile = path.join(tmpDir, 'test-llama.pid');
+    await lifecycle.writePidFile(pidFile, { pid: 999999, port: 18766, binary: 'llama-server' });
+
+    const read = await lifecycle.readPidFile(pidFile);
+    assert.ok(read);
+    assert.equal(read.pid, 999999);
+    assert.equal(read.port, 18766);
+
+    const cleaned = await lifecycle.cleanupStaleLlamaServer(pidFile);
+    assert.equal(cleaned.reaped, false);
+    assert.equal(await lifecycle.readPidFile(pidFile), null);
+
+    // Never kill ourselves even if our own PID appears in the file.
+    await lifecycle.writePidFile(pidFile, { pid: process.pid, port: 18766 });
+    const selfCheck = await lifecycle.cleanupStaleLlamaServer(pidFile);
+    assert.equal(selfCheck.reaped, false);
+    assert.equal(await lifecycle.readPidFile(pidFile), null);
+  });
+
+  it('triggers ParentWatchdog immediately when target PID does not exist', () => {
+    assert.equal(lifecycle.isPidAlive(process.pid), true);
+    let fired = false;
+    const wd = new lifecycle.ParentWatchdog(999999, () => {
+      fired = true;
+    });
+    wd.start();
+    wd.stop();
+    assert.equal(fired, true);
+  });
+});
+
+describe('managed models, adapters, and resumable GGUF download', () => {
+  it('validates GGUF headers, ignores .part files, and registers valid local models', async () => {
+    const validFile = path.join(runtime.MODELS_DIR, 'MiniCPM5-test.gguf');
+    const partFile = path.join(runtime.MODELS_DIR, 'MiniCPM5-partial.gguf.part');
+    const fakeFile = path.join(tmpDir, 'not-a-model.gguf');
+
+    await fs.writeFile(validFile, Buffer.from('GGUF\x03\x00\x00\x00stub'));
+    await fs.writeFile(partFile, Buffer.from('GGUFpartial'));
+    await fs.writeFile(fakeFile, Buffer.from('NOTGGUF'));
+
+    assert.equal(await runtime.validateGgufMagic(validFile), true);
+    assert.equal(await runtime.validateGgufMagic(fakeFile), false);
+
+    const listed = await runtime.listLocalModels();
+    assert.deepEqual(
+      listed.map((m) => m.name),
+      ['MiniCPM5-test.gguf']
+    );
+
+    await assert.rejects(() => runtime.registerLocalModel(fakeFile), /valid GGUF/i);
+
+    const externalValid = path.join(tmpDir, 'external-model.gguf');
+    await fs.writeFile(externalValid, Buffer.from('GGUF\x03\x00\x00\x00ext'));
+    const reg = await runtime.registerLocalModel(externalValid);
+    assert.equal(reg.source, 'registered');
+
+    const afterReg = await runtime.listLocalModels();
+    assert.equal(afterReg.length, 2);
+  });
+
+  it('manages adapter uploads, .manifest.json metadata, safetensors rejection, and deletion', async () => {
+    assert.throws(
+      () => runtime.sanitizeAdapterFilename('lora.safetensors'),
+      /convert_lora_to_gguf\.py/i
+    );
+    assert.throws(() => runtime.sanitizeAdapterFilename('readme.txt'), /\.gguf/i);
+
+    await assert.rejects(
+      () =>
+        runtime.saveAdapterFile({
+          filename: 'bad.gguf',
+          buffer: Buffer.from('NOPE_BYTES')
+        }),
+      /magic header/i
+    );
+
+    const saved = await runtime.saveAdapterFile({
+      filename: 'calm-moss.gguf',
+      buffer: Buffer.from('GGUF\x03\x00\x00\x00lora'),
+      displayName: 'Calm Moss',
+      aliases: ['calm', 'moss']
+    });
+    assert.equal(saved.displayName, 'Calm Moss');
+    assert.deepEqual(saved.aliases, ['calm', 'moss']);
+
+    await runtime.updateAdapterMetadata('calm-moss.gguf', {
+      displayName: 'Quiet Moss',
+      aliases: ['quiet']
+    });
+
+    const list = await runtime.listAdaptersWithManifest([saved.path]);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].displayName, 'Quiet Moss');
+    assert.deepEqual(list[0].aliases, ['quiet']);
+    assert.equal(list[0].preloaded, true);
+
+    assert.equal(await runtime.deleteAdapterFile('calm-moss.gguf'), true);
+    assert.equal((await runtime.listAdaptersWithManifest()).length, 0);
+  });
+
+  it('resumes partial .part downloads via HTTP Range and atomically renames on completion', async () => {
+    const fullPayload = Buffer.from('GGUF_FULL_CONTENT_0123456789ABCDEF');
+    const partialDest = path.join(runtime.MODELS_DIR, 'resumed-test.gguf');
+    await fs.writeFile(`${partialDest}.part`, fullPayload.subarray(0, 10));
+
+    let receivedRange: string | undefined;
+    const mockServer = http.createServer((req, res) => {
+      receivedRange = req.headers.range;
+      if (receivedRange === 'bytes=10-') {
+        const rest = fullPayload.subarray(10);
+        res.writeHead(206, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(rest.length),
+          'Content-Range': `bytes 10-${fullPayload.length - 1}/${fullPayload.length}`
+        });
+        res.end(rest);
+        return;
+      }
+      res.writeHead(200, { 'Content-Length': String(fullPayload.length) });
+      res.end(fullPayload);
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (mockServer.address() as { port: number }).port;
+      const phases: string[] = [];
+      const savedPath = await runtime.downloadModelToDisk({
+        url: `http://127.0.0.1:${port}/resumed-test.gguf`,
+        filename: 'resumed-test.gguf',
+        provider: 'huggingface',
+        signal: new AbortController().signal,
+        onProgress: (p) => phases.push(p.phase)
+      });
+
+      assert.equal(receivedRange, 'bytes=10-');
+      assert.equal(savedPath, partialDest);
+      const onDisk = await fs.readFile(partialDest);
+      assert.equal(onDisk.equals(fullPayload), true);
+      assert.ok(phases.includes('start'));
+      assert.ok(phases.includes('done'));
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  it('reports writable data directory and backend info in runEnvCheck', async () => {
+    const check = await runtime.runEnvCheck();
+    assert.equal(check.dataDirWritable, true);
+    assert.ok(check.backend.available.includes('cpu'));
+    assert.equal(typeof check.modelCount, 'number');
+  });
+});

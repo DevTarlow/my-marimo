@@ -19,6 +19,7 @@ import { ChatWindow, type ToolCallCardItem, type UiMessage } from './components/
 import { MarimoOrb, type MarimoOrbState } from './components/MarimoOrb';
 import { MemoryDrawer, todayNotePath } from './components/MemoryDrawer';
 import { MiniJarView, getTimeOfDayMood, type TimeOfDayMood } from './components/MiniJarView';
+import { OnboardingModal } from './components/OnboardingModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
   abortChatRun,
@@ -76,6 +77,9 @@ const DEFAULT_CONTEXT_LIMIT = 8192;
 const DEFAULT_PROMPT_OVERHEAD_TOKENS = 450;
 
 const FALLBACK_SETTINGS: AppSettings = {
+  runtimeMode: 'external',
+  managedModelPath: '',
+  onboardingCompleted: false,
   endpoint: 'http://127.0.0.1:8080/v1',
   model: 'MiniCPM5-2B',
   contextLimitTokens: DEFAULT_CONTEXT_LIMIT,
@@ -192,6 +196,7 @@ export const App: React.FC = () => {
   const [memoryMenuOpen, setMemoryMenuOpen] = useState(false);
   const [memoryInitialPath, setMemoryInitialPath] = useState('MEMORY.md');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [orbSettled, setOrbSettled] = useState(false);
   const [miniJarMode, setMiniJarMode] = useState(false);
   const [companionStats, setCompanionStats] = useState<CompanionStats | null>(null);
@@ -389,7 +394,12 @@ export const App: React.FC = () => {
         }
         return getLlmStatus();
       })
-      .then((status) => setLlmStatus(status))
+      .then((status) => {
+        setLlmStatus(status);
+        if (!settingsRef.current.onboardingCompleted && !status.connected) {
+          setOnboardingOpen(true);
+        }
+      })
       .catch(() => {
         refreshConnection();
       });
@@ -1508,7 +1518,23 @@ export const App: React.FC = () => {
         }}
         onSettingsUpdated={setSettings}
         onStatusUpdated={setLlmStatus}
+        onOpenSetupGuide={() => {
+          setSettingsOpen(false);
+          setOnboardingOpen(true);
+        }}
       />
+
+      {onboardingOpen && (
+        <OnboardingModal
+          onClose={() => setOnboardingOpen(false)}
+          onFinished={(nextSettings) => {
+            setSettings(nextSettings);
+            setOnboardingOpen(false);
+            void refreshConnection();
+            refreshHealth();
+          }}
+        />
+      )}
     </div>
   );
 };

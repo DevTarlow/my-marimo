@@ -54,7 +54,9 @@ sections and voice; leave untouched prose alone.
 
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
 - `server/src/origin.ts`: CORS origin allowlist for loopback and Tauri webview origins.
-- `server/src/llm.ts`: chat turn loop, sampling presets, context budget trimming, tool calls, confirmations.
+- `server/src/llm.ts`: chat turn loop, sampling presets, CJK-aware context budget trimming with leading-assistant guard, post-`</think>` cleanup, per-request `llama-server` LoRA routing, `/api/warmup`, tool calls, confirmations.
+- `server/src/runtime.ts`: optional managed `llama-server` lifecycle, binary/backend discovery, env check, atomic resumable GGUF downloads (`.part` + HTTP `Range`), local model registration, and `.gguf` adapter upload/manifest management.
+- `server/src/lifecycle.ts`: parent-PID watchdog (`MARIMO_PARENT_PID`), PID file helpers, and stale `llama-server` orphan cleanup.
 - `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
 - `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, dataset style lint/validation, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
 - `server/src/training-workbench.ts`: human-in-the-loop CLI (`generate`, `import-chats`, `review`, `validate`, `stats`) for staging and approving SFT/DPO training data in `data/training/`.
@@ -66,11 +68,11 @@ sections and voice; leave untouched prose alone.
 - `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, system prompt.
 - `server/src/config.ts`: settings and MCP config types, defaults, sanitizers.
 - `web/src/App.tsx`: SPA shell, state, SSE event handling, due-reminder polling.
-- `web/src/components/`: chat, settings, memory drawer, file drop, interactive orb, floating mini-jar view.
+- `web/src/components/`: chat, settings (including managed runtime & adapter upload controls), 3-step onboarding wizard (`OnboardingModal.tsx`), memory drawer, file drop, interactive orb, floating mini-jar view.
 - `web/src/lib/api.ts`: typed API client and SSE parser.
 - `web/src/lib/alerts.ts`: browser notification and Web Audio chime helpers.
 - `src-tauri/src/lib.rs`: Tauri v2 tray icon/due-badge polling, close-to-tray, always-on-top & Mini Jar window toggles, global shortcut registration (`desktop.json`), and window creation with `window.__MARIMO_API_URL__`.
-- `src-tauri/src/server.rs`: Managed `server/` lifecycle (port resolution, external server reuse, `/api/health` readiness wait, clean termination).
+- `src-tauri/src/server.rs`: Managed `server/` lifecycle (port resolution, external server reuse, `/api/health` readiness wait, `MARIMO_PARENT_PID` injection, Linux `PR_SET_PDEATHSIG`, clean termination).
 - `src-tauri/src/main.rs`: Linux WebKitGTK DMA-BUF workaround and desktop entrypoint.
 - `src-tauri/tauri.conf.json`: Tauri v2 window, Vite dev/dist wiring, and CSP settings.
 - `src-tauri/Cargo.toml`: Rust dependencies for the Tauri v2 desktop shell.

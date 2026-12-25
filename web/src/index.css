@@ -1973,3 +1973,110 @@ button.context-meter:focus-visible {
 .mini-jar-footer:hover {
   color: var(--moss);
 }
+
+/* ── First-launch onboarding wizard & runtime controls ── */
+
+.onboarding-steps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.onboarding-step-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+.onboarding-step-pill.active {
+  border-color: var(--moss);
+  color: var(--moss);
+  background: rgba(107, 158, 68, 0.12);
+}
+
+.onboarding-step-pill.done {
+  color: var(--text);
+  border-color: rgba(107, 158, 68, 0.35);
+}
+
+.onboarding-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.82rem;
+}
+
+.onboarding-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.onboarding-check-row .check-ok {
+  color: var(--moss);
+  flex-shrink: 0;
+}
+
+.onboarding-check-row .check-warn {
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.onboarding-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.onboarding-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.79rem;
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.08);
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.download-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.download-progress-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.download-progress-fill {
+  height: 100%;
+  background: var(--moss);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.spin {
+  animation: marimo-spin 1s linear infinite;
+}
+
+@keyframes marimo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
