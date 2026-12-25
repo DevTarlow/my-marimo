@@ -561,8 +561,8 @@ export interface DownloadProgress {
 }
 
 export interface BackendInfo {
-  available: Array<'metal' | 'cuda' | 'cpu'>;
-  recommended: 'metal' | 'cuda' | 'cpu';
+  available: Array<'metal' | 'cuda' | 'vulkan' | 'cpu'>;
+  recommended: 'metal' | 'cuda' | 'vulkan' | 'cpu';
 }
 
 export interface EnvCheckResult {
@@ -571,11 +571,33 @@ export interface EnvCheckResult {
   freeBytes: number | null;
   llamaServerFound: boolean;
   llamaServerPath: string | null;
+  llamaRelease: LlamaReleaseAsset | null;
   backend: BackendInfo;
   modelCount: number;
   adapterCount: number;
   platform: string;
   arch: string;
+}
+
+export interface LlamaReleaseAsset {
+  tag: string;
+  asset: string;
+  url: string;
+  archiveType: 'tar.gz' | 'zip';
+  backend: 'metal' | 'cuda' | 'vulkan' | 'cpu';
+  approxBytes: number;
+}
+
+export interface LlamaInstallProgress {
+  active: boolean;
+  phase: 'idle' | 'start' | 'transfer' | 'extracting' | 'done' | 'error' | 'cancelled';
+  tag?: string;
+  asset?: string;
+  backend?: 'metal' | 'cuda' | 'vulkan' | 'cpu';
+  bytesDone: number;
+  bytesTotal: number;
+  error?: string;
+  path?: string;
 }
 
 export interface ManagedLlamaStatus {
@@ -597,6 +619,8 @@ export interface RuntimeStatusResponse {
   onboardingCompleted: boolean;
   presets: ModelPreset[];
   llamaServer: ManagedLlamaStatus;
+  llamaRelease: LlamaReleaseAsset | null;
+  llamaInstall: LlamaInstallProgress;
   models: LocalModelEntry[];
   adapters: AdapterListItem[];
   download: DownloadProgress;
@@ -644,6 +668,80 @@ export function registerLocalModelPath(
 
 export function cancelModelDownload(): Promise<{ ok: boolean; cancelled: boolean }> {
   return requestJson('/api/runtime/models/download/cancel', { method: 'POST' });
+}
+
+export function cancelLlamaInstall(): Promise<{ ok: boolean; cancelled: boolean }> {
+  return requestJson('/api/runtime/llama/install/cancel', { method: 'POST' });
+}
+
+export async function installLlamaServer(
+  params: {
+    backend?: 'metal' | 'cuda' | 'vulkan' | 'cpu' | 'auto';
+    tag?: string;
+  },
+  onProgress: (progress: LlamaInstallProgress) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  const resp = await fetch(`${getApiBaseUrl()}/api/runtime/llama/install`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+    signal
+  });
+
+  if (!resp.ok || !resp.body) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(errText || `llama-server install failed (${resp.status})`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let installedPath = '';
+  let streamError = '';
+
+  const dispatch = (rawBlock: string) => {
+    const lines = rawBlock.split(/\r?\n/);
+    let eventType = 'message';
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trim());
+    }
+    if (dataLines.length === 0) return;
+    try {
+      const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+      if (eventType === 'progress') {
+        onProgress(parsed as unknown as LlamaInstallProgress);
+      } else if (eventType === 'done' && typeof parsed.path === 'string') {
+        installedPath = parsed.path;
+      } else if (eventType === 'error' && typeof parsed.message === 'string') {
+        streamError = parsed.message;
+      }
+    } catch {
+      // ignore malformed SSE JSON
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(/\r?\n\r?\n/);
+    buffer = blocks.pop() ?? '';
+    for (const block of blocks) {
+      if (block.trim()) dispatch(block);
+    }
+  }
+  if (buffer.trim()) dispatch(buffer);
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  if (!installedPath) {
+    throw new Error('llama-server installation ended without a binary path.');
+  }
+  return installedPath;
 }
 
 export async function downloadModelPreset(

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marimo-runtime-test-'));
 process.env.MARIMO_DATA_DIR = tmpDir;
@@ -252,5 +256,108 @@ describe('managed models, adapters, and resumable GGUF download', () => {
     assert.equal(check.dataDirWritable, true);
     assert.ok(check.backend.available.includes('cpu'));
     assert.equal(typeof check.modelCount, 'number');
+    assert.ok(check.llamaRelease === null || typeof check.llamaRelease.url === 'string');
+  });
+
+  it('resolves official llama.cpp release assets across platforms and backends', () => {
+    const macArm = runtime.resolveLlamaReleaseAsset({
+      platform: 'darwin',
+      arch: 'arm64',
+      tag: 'b9371'
+    });
+    assert.equal(macArm?.asset, 'llama-b9371-bin-macos-arm64.tar.gz');
+    assert.equal(macArm?.backend, 'metal');
+
+    const linuxCpu = runtime.resolveLlamaReleaseAsset({
+      platform: 'linux',
+      arch: 'x64',
+      backend: 'cpu',
+      tag: 'b9371'
+    });
+    assert.equal(linuxCpu?.asset, 'llama-b9371-bin-ubuntu-x64.tar.gz');
+    assert.equal(linuxCpu?.backend, 'cpu');
+
+    const linuxVulkan = runtime.resolveLlamaReleaseAsset({
+      platform: 'linux',
+      arch: 'x64',
+      backend: 'vulkan',
+      tag: 'b9371'
+    });
+    assert.equal(linuxVulkan?.asset, 'llama-b9371-bin-ubuntu-vulkan-x64.tar.gz');
+    assert.equal(linuxVulkan?.backend, 'vulkan');
+
+    const winVulkan = runtime.resolveLlamaReleaseAsset({
+      platform: 'win32',
+      arch: 'x64',
+      backend: 'vulkan',
+      tag: 'b9371'
+    });
+    assert.equal(winVulkan?.asset, 'llama-b9371-bin-win-vulkan-x64.zip');
+    assert.equal(winVulkan?.archiveType, 'zip');
+
+    const winArm = runtime.resolveLlamaReleaseAsset({
+      platform: 'win32',
+      arch: 'arm64',
+      tag: 'b9371'
+    });
+    assert.equal(winArm?.asset, 'llama-b9371-bin-win-cpu-arm64.zip');
+    assert.equal(winArm?.backend, 'cpu');
+  });
+
+  it('downloads and extracts a llama-server tar.gz archive and detects bundled bin dirs', async () => {
+    const stageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marimo-mock-llama-src-'));
+    const archivePath = path.join(stageDir, 'mock-llama.tar.gz');
+    const innerDir = path.join(stageDir, 'build', 'bin');
+    const exeName = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+
+    await fs.mkdir(innerDir, { recursive: true });
+    await fs.writeFile(path.join(innerDir, exeName), '#!/bin/sh\necho mock-llama\n', 'utf8');
+    await fs.writeFile(path.join(innerDir, 'libggml.so.0'), 'mock-shared-lib', 'utf8');
+    await fs.writeFile(path.join(innerDir, 'README.txt'), 'ignored-doc', 'utf8');
+    if (process.platform !== 'win32') {
+      await fs.chmod(path.join(innerDir, exeName), 0o755);
+    }
+
+    await execFileAsync('tar', ['-czf', archivePath, '-C', stageDir, 'build']);
+    const archiveBytes = await fs.readFile(archivePath);
+
+    const mockServer = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        'Content-Type': 'application/gzip',
+        'Content-Length': String(archiveBytes.length)
+      });
+      res.end(archiveBytes);
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    const installDir = path.join(tmpDir, 'bundled-bin-test');
+    const prevBundled = process.env.MARIMO_BUNDLED_BIN_DIR;
+    try {
+      const port = (mockServer.address() as { port: number }).port;
+      const phases: string[] = [];
+      const installed = await runtime.installLlamaServerToBinDir({
+        url: `http://127.0.0.1:${port}/mock-llama.tar.gz`,
+        archiveType: 'tar.gz',
+        destDir: installDir,
+        signal: new AbortController().signal,
+        onProgress: (p) => phases.push(p.phase)
+      });
+
+      assert.equal(installed, path.join(installDir, exeName));
+      assert.ok(phases.includes('start'));
+      assert.ok(phases.includes('extracting'));
+      assert.ok(phases.includes('done'));
+
+      const installedFiles = (await fs.readdir(installDir)).sort();
+      assert.deepEqual(installedFiles, ['libggml.so.0', exeName].sort());
+
+      process.env.MARIMO_BUNDLED_BIN_DIR = installDir;
+      assert.equal(runtime.detectLlamaServerBinary(), installed);
+    } finally {
+      if (prevBundled === undefined) delete process.env.MARIMO_BUNDLED_BIN_DIR;
+      else process.env.MARIMO_BUNDLED_BIN_DIR = prevBundled;
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+      await fs.rm(stageDir, { recursive: true, force: true });
+    }
   });
 });

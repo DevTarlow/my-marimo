@@ -69,12 +69,14 @@ import {
   LlamaServerManager,
   MODEL_PRESETS,
   deleteAdapterFile,
+  getRecommendedLlamaRelease,
   listAdaptersWithManifest,
   listLocalModels,
   registerLocalModel,
   runEnvCheck,
   saveAdapterFile,
   updateAdapterMetadata,
+  type HardwareBackend,
   type ModelProviderId
 } from './runtime.js';
 import {
@@ -173,6 +175,8 @@ app.get('/api/runtime/status', async (_req, res) => {
       onboardingCompleted: settings.onboardingCompleted,
       presets: MODEL_PRESETS,
       llamaServer,
+      llamaRelease: getRecommendedLlamaRelease(),
+      llamaInstall: llamaManager.getLlamaInstallProgress(),
       models,
       adapters,
       download: llamaManager.getDownloadProgress()
@@ -291,6 +295,48 @@ app.post('/api/runtime/models/download', async (req, res) => {
 
 app.post('/api/runtime/models/download/cancel', (_req, res) => {
   const cancelled = llamaManager.cancelDownload();
+  res.json({ ok: true, cancelled });
+});
+
+app.post('/api/runtime/llama/install', async (req, res) => {
+  const { backend, tag } = (req.body ?? {}) as {
+    backend?: HardwareBackend | 'auto';
+    tag?: string;
+  };
+  const safeBackend: HardwareBackend | 'auto' =
+    backend === 'cpu' || backend === 'vulkan' || backend === 'metal' || backend === 'cuda'
+      ? backend
+      : 'auto';
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (event: string, data: unknown) => {
+    if (!res.writableEnded) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+  };
+
+  try {
+    const installedPath = await llamaManager.installLlamaServer({
+      backend: safeBackend,
+      tag: typeof tag === 'string' && tag.trim() ? tag.trim() : undefined,
+      onProgress: (progress) => sendEvent('progress', progress)
+    });
+    sendEvent('done', { ok: true, path: installedPath, llamaServer: llamaManager.getStatus() });
+  } catch (err) {
+    sendEvent('error', { message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+app.post('/api/runtime/llama/install/cancel', (_req, res) => {
+  const cancelled = llamaManager.cancelLlamaInstall();
   res.json({ ok: true, cancelled });
 });
 

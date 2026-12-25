@@ -13,3 +13,7 @@ src-tauri/gen/
 # Runtime local data (preserve example templates)
 data/*
 !data/mcp.example.json
+
+# Prebuilt llama-server binaries staged for Tauri bundling
+src-tauri/resources/llama-bin/*
+!src-tauri/resources/llama-bin/.gitkeep

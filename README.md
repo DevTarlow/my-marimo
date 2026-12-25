@@ -65,7 +65,9 @@ Toggle the **Thinking** pill in the top bar anytime. By default, Marimo sends Op
 | `HOST` | `127.0.0.1` | Address the server binds to. |
 | `PORT` | `3456` | Server port. |
 | `MARIMO_DATA_DIR` | `data/` at the repo root | Directory for memory, notes, and config. A relative value resolves from the process working directory. |
-| `MARIMO_LLAMA_SERVER` | auto-detected (`data/bin/` or `PATH`) | Optional path override for the `llama-server` binary used in Managed mode. |
+| `MARIMO_LLAMA_SERVER` | auto-detected (`data/bin/`, bundled `llama-bin/`, or `PATH`) | Optional path override for the `llama-server` binary used in Managed mode. |
+| `MARIMO_BUNDLED_BIN_DIR` | unset (set by Tauri when bundled) | Optional directory containing a pre-bundled `llama-server` binary and its shared libraries. |
+| `MARIMO_LLAMA_RELEASE` | `b9371` | Official `ggml-org/llama.cpp` release tag used by `npm run fetch:llama` and the in-app one-click installer. |
 | `MARIMO_PARENT_PID` | unset (set by Tauri) | Parent shell PID monitored by the server watchdog to prevent orphaned Node/`llama-server` processes. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for the reflection model call; a stalled endpoint returns a retryable timeout error. |
 | `VITE_API_URL` | `http://127.0.0.1:3456` | Base URL the web app calls. Read when Vite starts or builds. |
@@ -149,6 +151,10 @@ On launch (dev and built binary), `src-tauri/` checks whether a healthy `my-mari
 ### Dev and Build Commands
 
 ```bash
+# Optional: stage the official prebuilt llama-server binary into src-tauri/resources/llama-bin/
+# (automatically bundled into Tauri builds and detected in dev; pass --to-data to install into data/bin/)
+npm run fetch:llama
+
 # Launch the Tauri desktop shell (automatically starts Vite and server/ if not already running)
 npm run tauri:dev
 ```

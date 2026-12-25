@@ -337,6 +337,35 @@ fn resolve_launch_spec<R: Runtime>(
     Err("Could not locate server/src/index.ts or server/dist/index.js".to_string())
 }
 
+fn resolve_bundled_llama_bin_dir<R: Runtime>(
+    app: &AppHandle<R>,
+    project_root: Option<&Path>,
+) -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) {
+        "llama-server.exe"
+    } else {
+        "llama-server"
+    };
+
+    if let Ok(res_dir) = app.path().resource_dir() {
+        for rel in ["resources/llama-bin", "llama-bin"] {
+            let candidate = res_dir.join(rel);
+            if candidate.join(exe_name).is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    if let Some(root) = project_root {
+        let staged = root.join("src-tauri/resources/llama-bin");
+        if staged.join(exe_name).is_file() {
+            return Some(staged);
+        }
+    }
+
+    None
+}
+
 pub fn ensure_server_running<R: Runtime>(
     app: &AppHandle<R>,
     project_root: Option<&Path>,
@@ -408,6 +437,10 @@ pub fn ensure_server_running<R: Runtime>(
 
     if let Some(dir) = data_dir {
         cmd.env("MARIMO_DATA_DIR", dir);
+    }
+
+    if let Some(bundled_bin) = resolve_bundled_llama_bin_dir(app, project_root) {
+        cmd.env("MARIMO_BUNDLED_BIN_DIR", bundled_bin);
     }
 
     let mut child = match cmd.spawn() {

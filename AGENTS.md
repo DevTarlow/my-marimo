@@ -17,6 +17,7 @@ npm run typecheck
 npm test
 npm run build
 npm run start
+npm run fetch:llama
 npm run training -- --help
 npm run tauri:dev
 npm run tauri:build
@@ -55,7 +56,7 @@ sections and voice; leave untouched prose alone.
 - `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
 - `server/src/origin.ts`: CORS origin allowlist for loopback and Tauri webview origins.
 - `server/src/llm.ts`: chat turn loop, sampling presets, CJK-aware context budget trimming with leading-assistant guard, post-`</think>` cleanup, per-request `llama-server` LoRA routing, `/api/warmup`, tool calls, confirmations.
-- `server/src/runtime.ts`: optional managed `llama-server` lifecycle, binary/backend discovery, env check, atomic resumable GGUF downloads (`.part` + HTTP `Range`), local model registration, and `.gguf` adapter upload/manifest management.
+- `server/src/runtime.ts`: optional managed `llama-server` lifecycle, binary/backend discovery (Metal/CUDA/Vulkan/CPU, including bundled `MARIMO_BUNDLED_BIN_DIR`), official `llama.cpp` release installer, env check, atomic resumable GGUF downloads (`.part` + HTTP `Range`), local model registration, and `.gguf` adapter upload/manifest management.
 - `server/src/lifecycle.ts`: parent-PID watchdog (`MARIMO_PARENT_PID`), PID file helpers, and stale `llama-server` orphan cleanup.
 - `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
 - `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, dataset style lint/validation, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
@@ -79,6 +80,7 @@ sections and voice; leave untouched prose alone.
 - `skills.example/`: tracked starter `SKILL.md` templates.
 - `docs/FINETUNE.md`: `MiniCPM5-2B` LoRA fine-tuning and GGUF adapter conversion guide.
 - `docs/training-prompts.example.json`: starter prompt bank for the semi-automated `npm run training` workbench.
+- `scripts/fetch-llama-server.mjs`: cross-platform build-time/dev fetcher for official `ggml-org/llama.cpp` `llama-server` release binaries (`src-tauri/resources/llama-bin/` or `data/bin/`).
 - `scripts/train_lora.py`: `openbmb/MiniCPM5-2B` SFT → DPO LoRA trainer and GGUF adapter exporter.
 - `data/`: local runtime state (gitignored except `mcp.example.json`).
 - `web/public/`: PWA manifest and icons.

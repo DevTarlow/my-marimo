@@ -8,6 +8,7 @@ import {
   getRuntimeStatus,
   getTrainingExportUrl,
   getTrainingStats,
+  installLlamaServer,
   refreshMcp,
   reloadManagedAdapters,
   saveMcpConfig,
@@ -19,6 +20,7 @@ import {
   type AdapterListItem,
   type AppSettings,
   type GrowthFeedbackMode,
+  type LlamaInstallProgress,
   type LlmStatus,
   type McpServerConfig,
   type McpStateResponse,
@@ -79,6 +81,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [runtimeState, setRuntimeState] = useState<RuntimeStatusResponse | null>(null);
   const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [llamaInstallProgress, setLlamaInstallProgress] = useState<LlamaInstallProgress | null>(null);
   const [selectedModelPath, setSelectedModelPath] = useState(settings.managedModelPath);
   const [adapterError, setAdapterError] = useState<string | null>(null);
   const [adapterUploading, setAdapterUploading] = useState(false);
@@ -345,6 +348,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setRuntimeError(err instanceof Error ? err.message : String(err));
     } finally {
       setRuntimeBusy(false);
+    }
+  };
+
+  const handleInstallLlamaServer = async () => {
+    setRuntimeError(null);
+    setRuntimeBusy(true);
+    setLlamaInstallProgress({ active: true, phase: 'start', bytesDone: 0, bytesTotal: 0 });
+    try {
+      await installLlamaServer({ backend: 'auto' }, (p) => setLlamaInstallProgress(p));
+      const refreshed = await getRuntimeStatus();
+      setRuntimeState(refreshed);
+    } catch (err) {
+      setRuntimeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy(false);
+      setLlamaInstallProgress(null);
     }
   };
 
@@ -626,14 +645,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="field-group" style={{ marginBottom: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="muted-note">
-                    {runtimeState.llamaServer.running
-                      ? `Running on :${runtimeState.llamaServer.port} (${runtimeState.llamaServer.modelName})`
-                      : runtimeState.llamaServer.found
-                        ? `Stopped · ready (${runtimeState.llamaServer.backend.recommended.toUpperCase()})`
-                        : 'llama-server binary not found (add to data/bin/ or PATH)'}
+                    {llamaInstallProgress?.active
+                      ? llamaInstallProgress.phase === 'extracting'
+                        ? 'Extracting llama-server...'
+                        : `Downloading llama-server${
+                            llamaInstallProgress.bytesTotal > 0
+                              ? ` (${Math.min(100, Math.round((llamaInstallProgress.bytesDone / llamaInstallProgress.bytesTotal) * 100))}%)`
+                              : '...'
+                          }`
+                      : runtimeState.llamaServer.running
+                        ? `Running on :${runtimeState.llamaServer.port} (${runtimeState.llamaServer.modelName})`
+                        : runtimeState.llamaServer.found
+                          ? `Stopped · ready (${runtimeState.llamaServer.backend.recommended.toUpperCase()})`
+                          : 'llama-server not installed yet'}
                   </span>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    {runtimeState.llamaServer.running ? (
+                    {!runtimeState.llamaServer.found && runtimeState.llamaRelease ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleInstallLlamaServer()}
+                        disabled={runtimeBusy}
+                      >
+                        <Download size={12} />
+                        Install llama-server
+                      </button>
+                    ) : runtimeState.llamaServer.running ? (
                       <button
                         type="button"
                         className="btn"

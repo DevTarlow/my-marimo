@@ -398,6 +398,29 @@ export const App: React.FC = () => {
         setLlmStatus(status);
         if (!settingsRef.current.onboardingCompleted && !status.connected) {
           setOnboardingOpen(true);
+        } else if (
+          !status.connected &&
+          settingsRef.current.runtimeMode === 'managed' &&
+          settingsRef.current.managedModelPath
+        ) {
+          // Managed llama-server boots asynchronously (~2-6s); poll briefly so UI connects automatically.
+          let attempts = 0;
+          const retryBoot = () => {
+            attempts += 1;
+            window.setTimeout(() => {
+              void getLlmStatus()
+                .then((next) => {
+                  setLlmStatus(next);
+                  if (!next.connected && attempts < 6) {
+                    retryBoot();
+                  }
+                })
+                .catch(() => {
+                  if (attempts < 6) retryBoot();
+                });
+            }, 2000);
+          };
+          retryBoot();
         }
       })
       .catch(() => {
