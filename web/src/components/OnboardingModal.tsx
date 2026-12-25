@@ -9,13 +9,15 @@ import {
   Server,
   Sparkles,
   X,
-  AlertCircle
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 import {
   cancelModelDownload,
   completeOnboarding,
   downloadModelPreset,
   getEnvCheck,
+  getLlmStatus,
   getRuntimeStatus,
   registerLocalModelPath,
   setRuntimeMode,
@@ -35,6 +37,14 @@ interface OnboardingModalProps {
 }
 
 type WizardStep = 1 | 2 | 3;
+
+interface ReadySummary {
+  connected: boolean;
+  label: string;
+  endpoint: string;
+  modelPath?: string;
+  reason?: 'no-llama-server' | 'external-unreachable';
+}
 
 function formatBytes(bytes: number | null | undefined): string {
   if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return 'unknown';
@@ -57,11 +67,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [readySummary, setReadySummary] = useState<{ label: string; endpoint: string } | null>(
-    null
-  );
+  const [readySummary, setReadySummary] = useState<ReadySummary | null>(null);
 
-  const refreshState = useCallback(async () => {
+  const refreshState = useCallback(async (): Promise<{
+    env: EnvCheckResult;
+    runtime: RuntimeStatusResponse;
+  } | null> => {
     setLoading(true);
     setError(null);
     try {
@@ -71,8 +82,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
       if (runtimeResp.models.length > 0 && !localModelInput) {
         setLocalModelInput(runtimeResp.models[0].path);
       }
+      return { env: envResp, runtime: runtimeResp };
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -87,8 +100,23 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
     setStarting(true);
     try {
       await setRuntimeMode('external', endpoint);
-      void warmupLlm().catch(() => {});
-      setReadySummary({ label, endpoint });
+      const status = await getLlmStatus().catch(() => null);
+      if (status?.connected) {
+        void warmupLlm().catch(() => {});
+        setReadySummary({
+          connected: true,
+          label: status.model ? `${label} (${status.model})` : label,
+          endpoint
+        });
+      } else {
+        setReadySummary({
+          connected: false,
+          label,
+          endpoint,
+          modelPath: localModelInput.trim() || undefined,
+          reason: 'external-unreachable'
+        });
+      }
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -112,13 +140,17 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
         (progress) => setDownloadProgress(progress)
       );
       setLocalModelInput(savedPath);
-      await refreshState();
-      if (env?.llamaServerFound) {
+      const fresh = await refreshState();
+      const hasLlamaServer = fresh ? fresh.env.llamaServerFound : Boolean(env?.llamaServerFound);
+      if (hasLlamaServer) {
         await handleStartManaged(savedPath);
       } else {
         setReadySummary({
+          connected: false,
           label: `Downloaded ${savedPath.split(/[\\/]/).pop() ?? 'model'}`,
-          endpoint: savedPath
+          endpoint: savedPath,
+          modelPath: savedPath,
+          reason: 'no-llama-server'
         });
         setStep(3);
       }
@@ -142,10 +174,18 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
     setStarting(true);
     try {
       const reg = await registerLocalModelPath(localModelInput);
-      if (env?.llamaServerFound) {
+      const fresh = await refreshState();
+      const hasLlamaServer = fresh ? fresh.env.llamaServerFound : Boolean(env?.llamaServerFound);
+      if (hasLlamaServer) {
         await handleStartManaged(reg.model.path);
       } else {
-        setReadySummary({ label: reg.model.name, endpoint: reg.model.path });
+        setReadySummary({
+          connected: false,
+          label: reg.model.name,
+          endpoint: reg.model.path,
+          modelPath: reg.model.path,
+          reason: 'no-llama-server'
+        });
         setStep(3);
       }
     } catch (err) {
@@ -161,12 +201,47 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
     try {
       const started = await startManagedRuntime(modelPath);
       setReadySummary({
+        connected: true,
         label: started.llamaServer.modelName ?? 'Managed MiniCPM5-2B',
-        endpoint: started.llamaServer.endpoint ?? started.settings.endpoint
+        endpoint: started.llamaServer.endpoint ?? started.settings.endpoint,
+        modelPath: started.llamaServer.modelPath ?? modelPath
       });
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleRecheckAndConnect = async () => {
+    setError(null);
+    setStarting(true);
+    try {
+      const fresh = await refreshState();
+      const modelToRun = readySummary?.modelPath || localModelInput.trim() || undefined;
+      if (fresh?.env.llamaServerFound && modelToRun) {
+        await handleStartManaged(modelToRun);
+        return;
+      }
+      const status = await getLlmStatus().catch(() => null);
+      if (status?.connected) {
+        void warmupLlm().catch(() => {});
+        setReadySummary({
+          connected: true,
+          label: status.model || 'Local LLM',
+          endpoint: status.endpoint,
+          modelPath: modelToRun
+        });
+        return;
+      }
+      if (readySummary?.reason === 'no-llama-server') {
+        setError(
+          'llama-server still not found in data/bin/ or on PATH. Install llama.cpp or load the GGUF in LM Studio / Ollama.'
+        );
+      } else {
+        setError(`No local LLM server responded at ${readySummary?.endpoint ?? 'the configured endpoint'} yet.`);
+      }
     } finally {
       setStarting(false);
     }
@@ -196,7 +271,17 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
       >
         <div className="panel-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <MarimoOrb state={step === 3 ? 'settled' : starting || downloading ? 'thinking' : 'idle'} size={30} interactive={false} />
+            <MarimoOrb
+              state={
+                step === 3 && readySummary?.connected
+                  ? 'settled'
+                  : starting || downloading
+                    ? 'thinking'
+                    : 'idle'
+              }
+              size={30}
+              interactive={false}
+            />
             <div>
               <h3 style={{ margin: 0 }}>First-Launch Setup</h3>
               <span className="muted-note">Step {step} of 3</span>
@@ -333,6 +418,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
                   </div>
                 )}
 
+                {!env?.llamaServerFound && (
+                  <p className="muted-note" style={{ margin: '0 0 8px' }}>
+                    <code>llama-server</code> is not installed yet — downloading saves the{' '}
+                    <code>.gguf</code> file locally, and you will need <code>llama-server</code> (in{' '}
+                    <code>data/bin/</code> or on <code>PATH</code>) or LM Studio / Ollama to run it.
+                  </p>
+                )}
+
                 <div className="onboarding-actions">
                   {downloading ? (
                     <button type="button" className="btn btn-danger" onClick={() => void handleCancelDownload()}>
@@ -346,7 +439,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
                       disabled={starting}
                     >
                       <Download size={13} />
-                      Download &amp; Continue
+                      {env?.llamaServerFound ? 'Download & Start' : 'Download Model'}
                     </button>
                   )}
                 </div>
@@ -408,19 +501,93 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose, onFin
             </>
           )}
 
-          {step === 3 && (
+          {step === 3 && readySummary?.connected && (
             <div className="section-card" style={{ textAlign: 'center', alignItems: 'center' }}>
               <MarimoOrb state="settled" size={56} interactive={true} />
               <h4 style={{ margin: '8px 0 4px' }}>Marimo is ready</h4>
               <p className="muted-note" style={{ margin: 0 }}>
-                {readySummary
-                  ? `${readySummary.label} · ${readySummary.endpoint}`
-                  : 'Your local companion is configured and ready to chat.'}
+                {`${readySummary.label} · ${readySummary.endpoint}`}
               </p>
               <div className="onboarding-actions" style={{ justifyContent: 'center', marginTop: 12 }}>
                 <button type="button" className="btn btn-primary" onClick={() => void handleFinish()}>
                   <Play size={13} />
                   Start Chatting
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && !readySummary?.connected && (
+            <div className="section-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                <MarimoOrb state="idle" size={40} interactive={true} />
+                <div>
+                  <h4 style={{ margin: 0 }}>
+                    {readySummary?.reason === 'no-llama-server'
+                      ? 'Model downloaded — runner needed'
+                      : 'Local server not detected yet'}
+                  </h4>
+                  <span className="muted-note">
+                    {readySummary?.reason === 'no-llama-server'
+                      ? 'Weights are saved, but llama-server is not installed to launch them automatically.'
+                      : `No LLM server responded at ${readySummary?.endpoint ?? 'the selected endpoint'} yet.`}
+                  </span>
+                </div>
+              </div>
+
+              {readySummary?.modelPath && (
+                <p className="muted-note" style={{ margin: '4px 0 8px', wordBreak: 'break-all' }}>
+                  Saved file: <code>{readySummary.modelPath}</code>
+                </p>
+              )}
+
+              <p className="muted-note" style={{ margin: '0 0 8px' }}>
+                {readySummary?.reason === 'no-llama-server'
+                  ? 'Install llama-server (put it in data/bin/ or on PATH) and click Re-check & Start, or load this .gguf in LM Studio / Ollama and connect below.'
+                  : 'Start your local server in LM Studio, Ollama, or llama.cpp, then click Re-check Connection.'}
+              </p>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => void handleUseExternal('http://127.0.0.1:1234/v1', 'LM Studio (:1234)')}
+                  disabled={starting}
+                >
+                  Connect LM Studio :1234
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => void handleUseExternal('http://127.0.0.1:11434/v1', 'Ollama (:11434)')}
+                  disabled={starting}
+                >
+                  Connect Ollama :11434
+                </button>
+              </div>
+
+              <div className="onboarding-actions">
+                <button type="button" className="btn" onClick={() => setStep(2)} disabled={starting}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void handleFinish()}
+                  disabled={starting}
+                >
+                  Finish Later
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleRecheckAndConnect()}
+                  disabled={starting}
+                >
+                  <RefreshCw size={13} className={starting ? 'spin' : undefined} />
+                  {readySummary?.reason === 'no-llama-server'
+                    ? 'Re-check & Start'
+                    : 'Re-check Connection'}
                 </button>
               </div>
             </div>

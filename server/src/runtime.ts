@@ -692,8 +692,26 @@ export async function downloadModelToDisk(params: {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       if (!writeStream.write(buf)) {
         await new Promise<void>((resolve, reject) => {
-          writeStream.once('drain', resolve);
-          writeStream.once('error', reject);
+          const onDrain = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = (err: Error) => {
+            cleanup();
+            reject(err);
+          };
+          const onClose = () => {
+            cleanup();
+            reject(new Error('Write stream closed unexpectedly during download.'));
+          };
+          const cleanup = () => {
+            writeStream.off('drain', onDrain);
+            writeStream.off('error', onError);
+            writeStream.off('close', onClose);
+          };
+          writeStream.once('drain', onDrain);
+          writeStream.once('error', onError);
+          writeStream.once('close', onClose);
         });
       }
       bytesDone += buf.length;

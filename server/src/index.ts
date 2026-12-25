@@ -211,7 +211,8 @@ app.post('/api/runtime/start', async (req, res) => {
     const updated = await saveSettings({
       runtimeMode: 'managed',
       managedModelPath: status.modelPath ?? settings.managedModelPath,
-      endpoint: status.endpoint ?? settings.endpoint
+      endpoint: status.endpoint ?? settings.endpoint,
+      ...(status.modelName ? { model: status.modelName.replace(/\.gguf$/i, '') } : {})
     });
     void warmupLlm(updated, { force: true }).catch(() => {});
     res.json({ ok: true, settings: updated, llamaServer: status });

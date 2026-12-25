@@ -191,6 +191,62 @@ describe('managed models, adapters, and resumable GGUF download', () => {
     }
   });
 
+  it('does not leak WriteStream error listeners across repeated backpressure drain events', async () => {
+    const warnings: string[] = [];
+    const onWarning = (w: Error) => {
+      warnings.push(`${w.name}: ${w.message}`);
+    };
+    process.on('warning', onWarning);
+
+    // Send 32 x 64 KB chunks (2 MB total) to force >15 WriteStream drain cycles
+    // (Node's default fs.WriteStream highWaterMark is 16 KB).
+    const chunkCount = 32;
+    const chunkSize = 64 * 1024;
+    const chunk = Buffer.alloc(chunkSize, 0x41);
+    chunk.write('GGUF', 0, 'ascii');
+
+    const mockServer = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(chunkCount * chunkSize)
+      });
+      let sent = 0;
+      const sendNext = () => {
+        while (sent < chunkCount) {
+          sent += 1;
+          if (!res.write(chunk)) {
+            res.once('drain', sendNext);
+            return;
+          }
+        }
+        res.end();
+      };
+      sendNext();
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (mockServer.address() as { port: number }).port;
+      const savedPath = await runtime.downloadModelToDisk({
+        url: `http://127.0.0.1:${port}/backpressure-test.gguf`,
+        filename: 'backpressure-test.gguf',
+        provider: 'huggingface',
+        signal: new AbortController().signal,
+        onProgress: () => {}
+      });
+      const stat = await fs.stat(savedPath);
+      assert.equal(stat.size, chunkCount * chunkSize);
+      assert.equal(
+        warnings.some((w) => w.includes('MaxListenersExceededWarning')),
+        false,
+        `Unexpected warning(s): ${warnings.join('; ')}`
+      );
+    } finally {
+      process.off('warning', onWarning);
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
   it('reports writable data directory and backend info in runEnvCheck', async () => {
     const check = await runtime.runEnvCheck();
     assert.equal(check.dataDirWritable, true);
