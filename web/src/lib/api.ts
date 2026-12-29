@@ -57,6 +57,7 @@ export interface PublicAppSettings {
   omniVisionEnabled: boolean;
   omniUseTts: boolean;
   omniOutputVolume: number;
+  omniConnectSound: boolean;
   omniVoiceFile: string;
   omniLanguage: OmniLanguage;
   omniMoeCpuLayers: number | null;

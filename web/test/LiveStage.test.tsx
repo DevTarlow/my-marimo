@@ -15,6 +15,7 @@ const baseSettings: PublicAppSettings = {
   omniVisionEnabled: false,
   omniUseTts: true,
   omniOutputVolume: 100,
+  omniConnectSound: true,
   omniVoiceFile: '',
   omniLanguage: 'en',
   omniMoeCpuLayers: null,

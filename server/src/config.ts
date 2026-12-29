@@ -40,6 +40,7 @@ export interface AppSettings {
   omniVisionEnabled: boolean;
   omniUseTts: boolean;
   omniOutputVolume: number;
+  omniConnectSound: boolean;
   omniVoiceFile: string;
   omniLanguage: OmniLanguage;
   omniMoeCpuLayers: number | null;
@@ -91,6 +92,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   omniVisionEnabled: false,
   omniUseTts: true,
   omniOutputVolume: 100,
+  omniConnectSound: true,
   omniVoiceFile: '',
   omniLanguage: 'en',
   omniMoeCpuLayers: null,
@@ -210,6 +212,10 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
     omniOutputVolume: sanitizeNotificationVolume(
       raw.omniOutputVolume ?? DEFAULT_SETTINGS.omniOutputVolume
     ),
+    omniConnectSound:
+      typeof raw.omniConnectSound === 'boolean'
+        ? raw.omniConnectSound
+        : DEFAULT_SETTINGS.omniConnectSound,
     omniVoiceFile:
       typeof raw.omniVoiceFile === 'string'
         ? raw.omniVoiceFile.trim().replace(/[^a-zA-Z0-9_.-]/g, '')

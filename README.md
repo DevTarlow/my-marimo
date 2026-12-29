@@ -87,7 +87,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 | `MARIMO_LLAMA_OMNI_BIN` | auto-detected | Override path to `llama-omni-server`. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for `turn_based` reflection extraction. |
 | `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev. |
-| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
+| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniConnectSound`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 
 ## Data and state

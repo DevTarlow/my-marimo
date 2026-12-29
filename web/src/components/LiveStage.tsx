@@ -38,6 +38,7 @@ import {
   type ScheduledReminder,
   type StoredChatMessage
 } from '../lib/api';
+import { playConnectChime, unlockAudio } from '../lib/alerts';
 import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
 import { OmniRealtimeClient, type ToolConfirmRequest } from '../lib/omniClient';
 import { OmniVideoCapture, type CameraFacing, type VisionSource } from '../lib/omniVideo';
@@ -127,6 +128,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const captionHoldTimerRef = useRef<number | null>(null);
   const captionScrollRef = useRef<HTMLDivElement | null>(null);
   const isSpeakingRef = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const clearCaptionHoldTimer = () => {
     if (captionHoldTimerRef.current !== null) {
@@ -308,6 +311,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     );
     player.prime();
     playerRef.current = player;
+    if (settingsRef.current.omniConnectSound ?? true) {
+      void unlockAudio();
+    }
 
     const desiredVision: VisionSource =
       options.forceVision ??
@@ -320,6 +326,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         if (chatId) setActiveChatId(chatId);
         setLiveState('active');
         setIsThinking(false);
+        if (settingsRef.current.omniConnectSound ?? true) {
+          void playConnectChime(settingsRef.current.omniOutputVolume ?? 100);
+        }
       },
       onTextDelta: (text) => {
         clearCaptionHoldTimer();

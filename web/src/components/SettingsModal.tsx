@@ -35,6 +35,7 @@ import {
   type PublicAppSettings,
   type RuntimeMode
 } from '../lib/api';
+import { playConnectChime, unlockAudio } from '../lib/alerts';
 
 interface SettingsModalProps {
   open: boolean;
@@ -474,6 +475,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => void patch({ omniOutputVolume: Number(e.target.value) })}
                   />
                 </div>
+
+                <label className="toggle-row">
+                  <div>
+                    <strong>Connection ready sound</strong>
+                    <span className="muted-text">Play a gentle chime once the live channel finishes opening.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.omniConnectSound ?? true}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      void patch({ omniConnectSound: enabled });
+                      if (enabled) {
+                        void unlockAudio().then((ok) => {
+                          if (ok) void playConnectChime(settings.omniOutputVolume ?? 100);
+                        });
+                      }
+                    }}
+                  />
+                </label>
 
                 {!isLanClient && (
                   <div className="field-stack">

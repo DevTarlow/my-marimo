@@ -122,6 +122,46 @@ export async function previewReminderSound(
   }
 }
 
+export async function playConnectChime(volume = 100): Promise<void> {
+  if (volume <= 0 || typeof window === 'undefined') return;
+  if (!audioCtx) return;
+
+  const clampedVol = Math.min(100, Math.max(0, volume));
+  const basePeakGain = (clampedVol / 100) * 0.12;
+  const tones: ToneSpec[] = [
+    { freq: 392.0, start: 0, dur: 0.18, type: 'sine', gainScale: 0.85 },
+    { freq: 587.33, start: 0.085, dur: 0.28, type: 'sine', gainScale: 1 }
+  ];
+
+  try {
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+    if (audioCtx.state !== 'running') return;
+    audioUnlocked = true;
+
+    const now = audioCtx.currentTime;
+    for (const tone of tones) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = tone.type ?? 'sine';
+      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
+
+      const peak = Math.max(0.0002, basePeakGain * (tone.gainScale ?? 1));
+      gain.gain.setValueAtTime(0.0001, now + tone.start);
+      gain.gain.exponentialRampToValueAtTime(peak, now + tone.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.start + tone.dur);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + tone.start);
+      osc.stop(now + tone.start + tone.dur + 0.02);
+    }
+  } catch {
+    // ignore audio playback restrictions
+  }
+}
+
 export function showBrowserReminderNotification(reminder: ScheduledReminder): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
