@@ -85,6 +85,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   onReflectionDone
 }) => {
   const [liveState, setLiveState] = useState<'idle' | 'connecting' | 'active'>('idle');
+  const [switchingVision, setSwitchingVision] = useState(false);
   const [muted, setMuted] = useState(false);
   const [visionSource, setVisionSource] = useState<VisionSource>('off');
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
@@ -128,6 +129,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const captionHoldTimerRef = useRef<number | null>(null);
   const captionScrollRef = useRef<HTMLDivElement | null>(null);
   const isSpeakingRef = useRef(false);
+  const suppressConnectChimeRef = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -251,12 +253,17 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     setIsThinking(false);
   };
 
-  const endCall = (reason = 'client_closed', options: { keepVideo?: boolean } = {}) => {
+  const endCall = (
+    reason = 'client_closed',
+    options: { keepVideo?: boolean; keepMute?: boolean } = {}
+  ) => {
     clientRef.current?.close(reason);
     clientRef.current = null;
     stopAllMedia({ keepVideo: options.keepVideo });
     setLiveState('idle');
-    setMuted(false);
+    if (!options.keepMute) {
+      setMuted(false);
+    }
     if (!options.keepVideo) {
       setVisionSource('off');
     }
@@ -337,8 +344,11 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       onSessionCreated: ({ chatId }) => {
         if (chatId) setActiveChatId(chatId);
         setLiveState('active');
+        setSwitchingVision(false);
         setIsThinking(false);
-        if (settingsRef.current.omniConnectSound ?? true) {
+        const silentRestart = suppressConnectChimeRef.current;
+        suppressConnectChimeRef.current = false;
+        if (!silentRestart && (settingsRef.current.omniConnectSound ?? true)) {
           void playConnectChime(settingsRef.current.omniOutputVolume ?? 100);
         }
       },
@@ -469,6 +479,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       clientRef.current = null;
       stopAllMedia();
       setLiveState('idle');
+      setSwitchingVision(false);
+      suppressConnectChimeRef.current = false;
     }
   };
 
@@ -505,7 +517,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
     if (liveState === 'active') {
       // Restart the session cleanly with the already-approved video stream (keeps gesture valid).
-      endCall('switch_vision', { keepVideo: nextSource !== 'off' });
+      setSwitchingVision(true);
+      suppressConnectChimeRef.current = true;
+      endCall('switch_vision', { keepVideo: nextSource !== 'off', keepMute: true });
       void startCall({ forceVision: nextSource, reuseExistingVideo: nextSource !== 'off' });
     }
   };
@@ -612,8 +626,10 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               : 'sleepy';
 
   const statusHeadline: React.ReactNode =
-    liveState === 'connecting'
-      ? 'Connecting…'
+    switchingVision
+      ? 'Switching camera…'
+      : liveState === 'connecting'
+        ? 'Connecting…'
       : isSpeaking
         ? 'Speaking'
         : isThinking
@@ -636,7 +652,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               : 'Not connected yet';
 
   return (
-    <div className="pond-shell">
+    <div className={`pond-shell${liveState === 'active' || liveState === 'connecting' ? ' is-live' : ''}`}>
       <div className="pond-caustics" aria-hidden="true" />
 
       {/* Top edge bar */}

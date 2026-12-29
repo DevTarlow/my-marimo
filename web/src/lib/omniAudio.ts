@@ -53,13 +53,64 @@ export function resampleLinear(input: Float32Array, fromRate: number, toRate: nu
   return out;
 }
 
+// Inline AudioWorklet processor so capture runs off the main thread without an extra network file.
+const WORKLET_PROCESSOR_NAME = 'marimo-pcm-capture';
+const WORKLET_SOURCE = `
+class MarimoPcmCapture extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.unitSize = Math.round(sampleRate);
+    this.buffer = new Float32Array(this.unitSize * 2);
+    this.writePos = 0;
+    this.buffered = 0;
+    this.rmsSum = 0;
+    this.rmsCount = 0;
+  }
+  process(inputs) {
+    const input = inputs[0] && inputs[0][0];
+    if (!input || input.length === 0) return true;
+    const len = input.length;
+    for (let i = 0; i < len; i += 1) {
+      const s = input[i];
+      this.buffer[this.writePos] = s;
+      this.writePos = (this.writePos + 1) % this.buffer.length;
+      this.rmsSum += s * s;
+      this.rmsCount += 1;
+    }
+    this.buffered += len;
+    // Emit RMS level roughly every ~4096 samples (~85 ms at 48 kHz)
+    if (this.rmsCount >= 4096) {
+      const rms = Math.min(1, Math.sqrt(this.rmsSum / this.rmsCount) * 3.5);
+      this.rmsSum = 0;
+      this.rmsCount = 0;
+      this.port.postMessage({ type: 'level', rms });
+    }
+    while (this.buffered >= this.unitSize) {
+      const unit = new Float32Array(this.unitSize);
+      const start = (this.writePos - this.buffered + this.buffer.length) % this.buffer.length;
+      const firstPart = Math.min(this.unitSize, this.buffer.length - start);
+      unit.set(this.buffer.subarray(start, start + firstPart), 0);
+      if (firstPart < this.unitSize) {
+        unit.set(this.buffer.subarray(0, this.unitSize - firstPart), firstPart);
+      }
+      this.buffered -= this.unitSize;
+      this.port.postMessage({ type: 'unit', samples: unit }, [unit.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor('${WORKLET_PROCESSOR_NAME}', MarimoPcmCapture);
+`;
+
 export class OmniAudioCapture {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
+  private workletNode: AudioWorkletNode | null = null;
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private sink: GainNode | null = null;
   private pending: Float32Array = new Float32Array(0);
+  private pendingCount = 0;
   private muted = false;
   private running = false;
 
@@ -76,6 +127,16 @@ export class OmniAudioCapture {
     if (this.muted) {
       this.callbacks.onLevel?.(0);
     }
+  }
+
+  private emitUnit(oneSecond: Float32Array, sourceRate: number): void {
+    const samples = this.muted ? new Float32Array(oneSecond.length) : oneSecond;
+    const resampled = resampleLinear(samples, sourceRate, TARGET_SAMPLE_RATE);
+    const exact =
+      resampled.length === UNIT_SAMPLES
+        ? resampled
+        : resampleLinear(resampled, resampled.length, UNIT_SAMPLES);
+    this.callbacks.onUnit(float32ToBase64(exact));
   }
 
   async start(): Promise<void> {
@@ -109,50 +170,83 @@ export class OmniAudioCapture {
 
     const source = ctx.createMediaStreamSource(this.stream);
     this.source = source;
-
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
-    this.processor = processor;
     const sink = ctx.createGain();
     sink.gain.value = 0;
     this.sink = sink;
-
-    this.pending = new Float32Array(0);
     this.running = true;
 
-    processor.onaudioprocess = (event) => {
-      if (!this.running || !this.ctx) return;
-      const raw = event.inputBuffer.getChannelData(0);
-      const level = this.muted ? 0 : computeRms(raw);
-      this.callbacks.onLevel?.(level);
-
-      const frame = this.muted ? new Float32Array(raw.length) : raw;
-      const merged = new Float32Array(this.pending.length + frame.length);
-      merged.set(this.pending, 0);
-      merged.set(frame, this.pending.length);
-      this.pending = merged;
-
-      const sourceRate = this.ctx.sampleRate;
-      const sourceSamplesPerUnit = Math.round(sourceRate * (UNIT_DURATION_MS / 1000));
-      while (this.pending.length >= sourceSamplesPerUnit) {
-        const oneSecond = this.pending.subarray(0, sourceSamplesPerUnit);
-        this.pending = this.pending.slice(sourceSamplesPerUnit);
-        const resampled = resampleLinear(oneSecond, sourceRate, TARGET_SAMPLE_RATE);
-        const exact =
-          resampled.length === UNIT_SAMPLES
-            ? resampled
-            : resampleLinear(resampled, resampled.length, UNIT_SAMPLES);
-        this.callbacks.onUnit(float32ToBase64(exact));
+    // Prefer off-main-thread AudioWorkletNode; fall back to ScriptProcessorNode if unavailable.
+    let usedWorklet = false;
+    if (ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
+      let blobUrl: string | null = null;
+      try {
+        blobUrl = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
+        await ctx.audioWorklet.addModule(blobUrl);
+        if (!this.running) return;
+        const node = new AudioWorkletNode(ctx, WORKLET_PROCESSOR_NAME);
+        node.port.onmessage = (event: MessageEvent<{ type: string; rms?: number; samples?: Float32Array }>) => {
+          if (!this.running || !this.ctx) return;
+          const msg = event.data;
+          if (msg.type === 'level') {
+            this.callbacks.onLevel?.(this.muted ? 0 : (msg.rms ?? 0));
+          } else if (msg.type === 'unit' && msg.samples) {
+            this.emitUnit(msg.samples, this.ctx.sampleRate);
+          }
+        };
+        source.connect(node);
+        node.connect(sink);
+        sink.connect(ctx.destination);
+        this.workletNode = node;
+        usedWorklet = true;
+      } catch {
+        usedWorklet = false;
+      } finally {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
       }
-    };
+    }
 
-    source.connect(processor);
-    processor.connect(sink);
-    sink.connect(ctx.destination);
+    if (!usedWorklet && this.running) {
+      const sourceRate = ctx.sampleRate;
+      const unitLen = Math.round(sourceRate * (UNIT_DURATION_MS / 1000));
+      this.pending = new Float32Array(unitLen * 2);
+      this.pendingCount = 0;
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      this.processor = processor;
+      processor.onaudioprocess = (event) => {
+        if (!this.running || !this.ctx) return;
+        const raw = event.inputBuffer.getChannelData(0);
+        this.callbacks.onLevel?.(this.muted ? 0 : computeRms(raw));
+
+        if (this.pendingCount + raw.length > this.pending.length) {
+          const grown = new Float32Array(Math.max(this.pending.length * 2, this.pendingCount + raw.length));
+          grown.set(this.pending.subarray(0, this.pendingCount), 0);
+          this.pending = grown;
+        }
+        this.pending.set(raw, this.pendingCount);
+        this.pendingCount += raw.length;
+
+        while (this.pendingCount >= unitLen) {
+          const oneSecond = this.pending.slice(0, unitLen);
+          this.pending.copyWithin(0, unitLen, this.pendingCount);
+          this.pendingCount -= unitLen;
+          this.emitUnit(oneSecond, sourceRate);
+        }
+      };
+      source.connect(processor);
+      processor.connect(sink);
+      sink.connect(ctx.destination);
+    }
   }
 
   stop(): void {
     this.running = false;
     this.pending = new Float32Array(0);
+    this.pendingCount = 0;
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      this.workletNode.disconnect();
+      this.workletNode = null;
+    }
     if (this.processor) {
       this.processor.disconnect();
       this.processor.onaudioprocess = null;

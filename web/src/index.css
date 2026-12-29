@@ -26,6 +26,9 @@
   --shadow-soft: 0 18px 48px rgba(32, 56, 37, 0.11);
   --shadow-pill: 0 8px 26px rgba(32, 56, 37, 0.1);
   --target-size: 24px;
+  --text-heading: 1.0625rem;
+  --text-body: 0.9375rem;
+  --text-sm: 0.8125rem;
   accent-color: var(--accent);
 }
 
@@ -76,9 +79,21 @@ body,
   height: 100%;
   width: 100%;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: var(--text-body);
   color: var(--ink);
   background: var(--bg-top);
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
 }
 
 button,
@@ -123,6 +138,11 @@ code {
     radial-gradient(42% 38% at 72% 72%, var(--caustic-b) 0%, transparent 72%);
   filter: blur(36px);
   animation: causticDrift 18s ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+
+.pond-shell.is-live .pond-caustics {
+  animation-play-state: running;
 }
 
 @keyframes causticDrift {
@@ -163,15 +183,7 @@ code {
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
   box-shadow: var(--shadow-pill);
-  font-size: 0.92rem;
-}
-
-.brand-model {
-  font-size: 0.78rem;
-  color: var(--ink-muted);
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--surface-soft);
+  font-size: var(--text-body);
 }
 
 .conn-dot {
@@ -430,6 +442,10 @@ code {
   justify-content: center;
   transform: scale(calc(1 + var(--orb-amp) * 0.08));
   transition: transform 0.12s ease-out, filter 0.3s ease;
+}
+
+.moss-orb--listening .moss-orb__vessel,
+.moss-orb--speaking .moss-orb__vessel {
   animation: orbFloat 5.6s ease-in-out infinite;
 }
 
@@ -836,11 +852,9 @@ code {
 }
 
 .msg-role {
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .msg-bubble--user {
@@ -1187,12 +1201,8 @@ dialog::backdrop {
 }
 
 .mode-pill {
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--surface-soft);
-  color: var(--accent);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
 }
 
 .modal-card,
@@ -1538,6 +1548,7 @@ dialog::backdrop {
   background: var(--border);
   overflow: hidden;
   position: relative;
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-bar {
@@ -1565,8 +1576,12 @@ dialog::backdrop {
 
 .env-label {
   display: block;
-  font-size: 0.74rem;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
+}
+
+.env-tile strong {
+  font-variant-numeric: tabular-nums;
 }
 
 .mode-cards {
@@ -1729,7 +1744,7 @@ dialog::backdrop {
 .muted-note {
   margin: 0;
   color: var(--ink-muted);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
 }
 
 .inline-note,
@@ -1814,10 +1829,6 @@ dialog::backdrop {
 @media (max-width: 680px) {
   .top-bar {
     padding: calc(10px + env(safe-area-inset-top)) 12px 8px;
-  }
-
-  .brand-model {
-    display: none;
   }
 
   .settings-layout {

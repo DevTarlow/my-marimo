@@ -75,10 +75,10 @@ export const App: React.FC = () => {
     }
   }, [settings?.theme]);
 
-  // Light polling for omni health & due reminders (silent chime during live calls).
+  // Light polling for omni health & due reminders (pauses when tab/PWA is hidden; silent chime during live calls).
   useEffect(() => {
     if (needsPairing) return;
-    const timer = window.setInterval(async () => {
+    const pollOnce = async () => {
       const [omni, due] = await Promise.all([
         getOmniStatus().catch(() => null),
         getDueReminders(true).catch(() => null)
@@ -96,8 +96,35 @@ export const App: React.FC = () => {
         }
         lastDueCountRef.current = due.count;
       }
-    }, 5000);
-    return () => window.clearInterval(timer);
+    };
+
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null) return;
+      timer = window.setInterval(() => void pollOnce(), 5000);
+    };
+    const stop = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        void pollOnce();
+        start();
+      }
+    };
+
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [needsPairing, settings?.muteReminderSound, settings?.notificationSound, settings?.notificationVolume, settings?.reminderAlertsEnabled]);
 
   const showToast = (msg: string) => {
