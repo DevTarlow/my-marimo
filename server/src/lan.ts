@@ -33,18 +33,35 @@ export interface ActivePairingPin {
   expiresAt: string;
 }
 
+const VIRTUAL_IFACE_RE = /^(docker|veth|br-|virbr|tun|tap|wg|cni|flannel|kube|podman|vboxnet|vmnet|tailscale)/i;
+
+export function scoreLanCandidate(ifaceName: string, address: string): number {
+  let score = 0;
+  if (VIRTUAL_IFACE_RE.test(ifaceName)) score -= 50;
+  if (/^(wlan|wl|wi-?fi|en0|eth|enp|eno)/i.test(ifaceName)) score += 20;
+  if (address.startsWith('192.168.')) score += 30;
+  else if (address.startsWith('10.')) score += address.startsWith('10.0.2.') ? 0 : 20;
+  else if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) {
+    score += address.startsWith('172.17.') ? -20 : 5;
+  }
+  return score;
+}
+
 export function getLanIps(): string[] {
   const ifaces = os.networkInterfaces();
-  const ips: string[] = [];
-  for (const entries of Object.values(ifaces)) {
+  const candidates: Array<{ address: string; score: number }> = [];
+  for (const [name, entries] of Object.entries(ifaces)) {
     if (!entries) continue;
     for (const info of entries) {
-      if (info.family === 'IPv4' && !info.internal && !ips.includes(info.address)) {
-        ips.push(info.address);
+      if (info.family === 'IPv4' && !info.internal) {
+        if (!candidates.some((c) => c.address === info.address)) {
+          candidates.push({ address: info.address, score: scoreLanCandidate(name, info.address) });
+        }
       }
     }
   }
-  return ips;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.map((c) => c.address);
 }
 
 export function getAllowedLanOrigins(port: number): Set<string> {

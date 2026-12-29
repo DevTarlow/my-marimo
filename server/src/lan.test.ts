@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { LAN_COOKIE_NAME, LanAuthManager, parseCookieValue } from './lan.js';
+import { LAN_COOKIE_NAME, LanAuthManager, parseCookieValue, scoreLanCandidate } from './lan.js';
 
 describe('LanAuthManager', () => {
   it('pairs a device with a valid 6-digit PIN, verifies cookie/bearer token, and revokes it', async () => {
@@ -60,5 +60,10 @@ describe('LanAuthManager', () => {
   it('parses cookie headers safely', () => {
     assert.equal(parseCookieValue('foo=bar; marimo_lan_token=abc%2B123; x=y', LAN_COOKIE_NAME), 'abc+123');
     assert.equal(parseCookieValue(undefined, LAN_COOKIE_NAME), null);
+  });
+
+  it('ranks physical Wi-Fi/LAN IPv4 interfaces above virtual container networks', () => {
+    assert.ok(scoreLanCandidate('wlan0', '192.168.1.42') > scoreLanCandidate('docker0', '172.17.0.1'));
+    assert.ok(scoreLanCandidate('en0', '10.0.0.15') > scoreLanCandidate('veth12ab', '172.18.0.5'));
   });
 });

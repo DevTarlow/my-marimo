@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarimoOrb } from '../src/components/MarimoOrb';
 import { LiveStage } from '../src/components/LiveStage';
+import { encodeQr, qrToSvgPath } from '../src/lib/qrCode';
 import type { OmniStatus, PublicAppSettings } from '../src/lib/api';
 
 const baseSettings: PublicAppSettings = {
@@ -110,5 +111,23 @@ describe('LiveStage', () => {
     assert.match(html, /Stretch/);
     assert.match(html, /control-dock/);
     assert.match(html, /Talk/);
+  });
+});
+
+describe('qrCode', () => {
+  it('encodes LAN HTTPS URLs into valid QR matrices with finder patterns and SVG paths', () => {
+    const qr = encodeQr('https://192.168.1.42:9530/');
+    assert.ok(qr);
+    assert.equal(qr.size, 25); // Version 2 for 26 bytes
+    // Top-left finder corners are dark
+    assert.equal(qr.modules[0]![0], true);
+    assert.equal(qr.modules[0]![6], true);
+    assert.equal(qr.modules[6]![0], true);
+    assert.equal(qr.modules[3]![3], true);
+    // Dark module at (size - 8, 8)
+    assert.equal(qr.modules[qr.size - 8]![8], true);
+    const svg = qrToSvgPath(qr, 4);
+    assert.equal(svg.viewBox, '0 0 33 33');
+    assert.ok(svg.d.length > 100);
   });
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Copy,
   Download,
   Play,
   RefreshCw,
@@ -10,6 +11,8 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { ModalDialog } from './ModalDialog';
+import { encodeQr, qrToSvgPath } from '../lib/qrCode';
 import {
   cancelModelDownload,
   deleteVoiceFile,
@@ -73,6 +76,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [voices, setVoices] = useState<string[]>([]);
   const [busyMsg, setBusyMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [pinSecondsLeft, setPinSecondsLeft] = useState<number | null>(null);
+
+  useEffect(() => {
+    const expiresAt = lan?.activePin?.expiresAt;
+    if (!expiresAt) {
+      setPinSecondsLeft(null);
+      return;
+    }
+    const update = () => {
+      const secs = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+      setPinSecondsLeft(secs);
+      if (secs === 0) {
+        setLan((prev) => (prev ? { ...prev, activePin: null } : prev));
+      }
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [lan?.activePin?.expiresAt]);
 
   useEffect(() => {
     if (!open) return;
@@ -160,16 +183,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleCopyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const primaryLanUrl = lan?.urls?.[0] ?? '';
+  const pairingQr = primaryLanUrl ? encodeQr(primaryLanUrl) : null;
+  const pairingQrSvg = pairingQr ? qrToSvgPath(pairingQr, 4) : null;
+  const pinCountdown =
+    pinSecondsLeft !== null
+      ? `${Math.floor(pinSecondsLeft / 60)}:${String(pinSecondsLeft % 60).padStart(2, '0')}`
+      : null;
+
   const dl = omniStatus?.runtime.download;
   const dlPct =
     dl && dl.bytesTotal > 0 ? Math.min(100, Math.round((dl.bytesDone / dl.bytesTotal) * 100)) : 0;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
+    <ModalDialog open={open} onClose={onClose} ariaLabelledBy="settings-dialog-title" className="modal-dialog-panel">
       <div className="modal-card settings-card">
         <div className="modal-header">
           <div>
-            <h2>Settings</h2>
+            <h2 id="settings-dialog-title">Settings</h2>
             <p className="muted-text">My Marimo · MiniCPM-o 5.5 Assistant</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close settings">
@@ -620,27 +661,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {lan?.enabled && (
                   <>
-                    <div className="status-box">
-                      <div>
-                        <strong><Smartphone size={14} /> Open on your phone</strong>
-                        {lan.urls.map((u) => (
-                          <p key={u} className="mono-url">{u}</p>
+                    <div className="status-box lan-qr-box">
+                      {pairingQrSvg && (
+                        <div className="qr-frame" aria-label={`QR code for ${primaryLanUrl}`}>
+                          <svg
+                            viewBox={pairingQrSvg.viewBox}
+                            width="116"
+                            height="116"
+                            shapeRendering="crispEdges"
+                            role="img"
+                            aria-label="Scan to open My Marimo on your phone"
+                          >
+                            <rect width="100%" height="100%" fill="#ffffff" />
+                            <path d={pairingQrSvg.d} fill="#142318" />
+                          </svg>
+                        </div>
+                      )}
+                      <div className="lan-url-col">
+                        <strong><Smartphone size={14} aria-hidden="true" /> Open on your phone</strong>
+                        {lan.urls.map((u, idx) => (
+                          <div key={u} className="inline-row">
+                            <p className="mono-url">{u}</p>
+                            {idx === 0 && (
+                              <button
+                                type="button"
+                                className="btn-ghost btn-sm"
+                                onClick={() => void handleCopyUrl(u)}
+                              >
+                                {copiedUrl ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                                {copiedUrl ? 'Copied' : 'Copy'}
+                              </button>
+                            )}
+                          </div>
                         ))}
-                        <p className="muted-text">Accept the local self-signed certificate warning once in your mobile browser.</p>
+                        <details className="advanced-details">
+                          <summary>Why does my phone show a security warning?</summary>
+                          <p className="muted-text">
+                            Because My Marimo runs privately on your home Wi-Fi instead of the public internet, it creates a local certificate that your phone doesn&apos;t recognize yet. You only need to continue past it once:
+                          </p>
+                          <ul className="cert-steps">
+                            <li><strong>iPhone / Safari:</strong> Tap <em>Show Details</em> → <em>visit this website</em> → <em>Visit Website</em>.</li>
+                            <li><strong>Android / Chrome:</strong> Tap <em>Advanced</em> → <em>Proceed to address (unsafe)</em>.</li>
+                          </ul>
+                        </details>
                       </div>
                     </div>
 
                     <div className="status-box">
                       <div>
-                        <strong><ShieldCheck size={14} /> Device pairing PIN</strong>
+                        <strong><ShieldCheck size={14} aria-hidden="true" /> Pairing code</strong>
                         {lan.activePin ? (
-                          <p className="big-pin">{lan.activePin.pin}</p>
+                          <div className="inline-row">
+                            <p className="big-pin">{lan.activePin.pin}</p>
+                            {pinCountdown && (
+                              <span className="muted-text tabular-nums">Expires in {pinCountdown}</span>
+                            )}
+                          </div>
                         ) : (
-                          <p className="muted-text">Generate a single-use 6-digit PIN valid for 5 minutes.</p>
+                          <p className="muted-text">Generate a one-time 6-digit code valid for 5 minutes.</p>
                         )}
                       </div>
                       <button type="button" className="btn-primary" onClick={handleStartPairing}>
-                        {lan.activePin ? 'New PIN' : 'Start pairing'}
+                        {lan.activePin ? 'New code' : 'Start pairing'}
                       </button>
                     </div>
 
@@ -807,6 +889,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

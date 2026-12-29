@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarPlus, Check, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { ModalDialog } from './ModalDialog';
 import {
   clearCompletedReminders,
   getMemoryFile,
@@ -226,10 +227,10 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   };
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+    <ModalDialog open={open} onClose={onClose} ariaLabelledBy="memory-drawer-title" className="modal-dialog-panel">
+      <div className="drawer-panel">
         <div className="panel-header">
-          <h3>Memory &amp; Notes</h3>
+          <h2 id="memory-drawer-title">Memory &amp; Notes</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close memory drawer">
             <X size={16} />
           </button>
@@ -351,7 +352,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
             </button>
           </div>
         </div>
-      </aside>
-    </div>
+      </div>
+    </ModalDialog>
   );
 };

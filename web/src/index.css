@@ -25,7 +25,14 @@
   --amber: #b37a1d;
   --shadow-soft: 0 18px 48px rgba(32, 56, 37, 0.11);
   --shadow-pill: 0 8px 26px rgba(32, 56, 37, 0.1);
+  --target-size: 24px;
   accent-color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 [data-theme='dark-moss'] {
@@ -630,6 +637,7 @@ code {
 }
 
 .pip-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -640,6 +648,14 @@ code {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .pip-btn::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
 }
 
 /* ── Speech Bubble Above Orb & Alerts ────────────────────────────────────── */
@@ -944,25 +960,44 @@ code {
 }
 
 .dock-popover {
-  position: absolute;
-  bottom: 56px;
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 168px;
-  display: flex;
-  flex-direction: column;
+  min-width: 184px;
   padding: 6px;
   border-radius: 16px;
   background: var(--surface-strong);
   border: 1px solid var(--border-strong);
+  color: var(--ink);
   box-shadow: var(--shadow-soft);
-  z-index: 30;
+}
+
+.dock-popover:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+}
+
+@supports (position-area: block-start) {
+  .dock-popover[popover] {
+    inset: auto;
+    margin: 0 0 10px 0;
+    position-area: block-start center;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-start) {
+  .dock-popover[popover] {
+    position: fixed;
+    inset: auto 16px calc(86px + env(safe-area-inset-bottom, 0px)) 16px;
+    width: auto;
+    max-width: 280px;
+    margin: 0 auto;
+  }
 }
 
 .dock-popover button {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-block-size: var(--target-size);
   padding: 9px 12px;
   border: none;
   border-radius: 10px;
@@ -976,33 +1011,118 @@ code {
   background: var(--surface-soft);
 }
 
-/* ── Slide-over Sessions Drawer & Shared Modals ──────────────────────────── */
+/* ── Native <dialog> Modals & Scroll-Snap Swipe Drawer ───────────────────── */
 
-.side-backdrop,
-.modal-backdrop,
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  background: rgba(12, 20, 14, 0.42);
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.native-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  max-width: min(740px, calc(100vw - 24px));
+  max-height: 90dvh;
+  width: fit-content;
+  overflow: visible;
+}
+
+.native-dialog::backdrop {
+  background: rgba(12, 20, 14, 0.44);
   backdrop-filter: blur(5px);
 }
 
-.side-backdrop {
-  justify-content: flex-start;
+.native-dialog .modal-card,
+.native-dialog .drawer-panel {
+  max-height: 90dvh;
+  max-width: calc(100vw - 24px);
 }
 
-.side-drawer {
-  width: min(320px, 88vw);
-  height: 100%;
-  padding: 18px 16px;
-  background: var(--surface-strong);
-  border-right: 1px solid var(--border);
-  box-shadow: var(--shadow-soft);
+@property --drawer-backdrop {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* Swipeable Sessions Drawer using native scroll-snap */
+.swipe-drawer {
+  --drawer-width: min(320px, 82dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+  color: var(--ink);
+}
+
+.swipe-drawer::backdrop {
+  background: rgba(12, 20, 14, 1);
+  opacity: calc(var(--drawer-backdrop) * 0.48);
+}
+
+.swipe-drawer__scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swipe-drawer__scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.swipe-drawer__scroller::after {
+  content: '';
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.swipe-drawer__sheet {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  height: 100svh;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface-strong);
+  border-right: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .swipe-drawer {
+    timeline-scope: --drawer-fade;
+    animation: fade-drawer-backdrop linear both;
+    animation-timeline: --drawer-fade;
+  }
+
+  .swipe-drawer__scroller {
+    scroll-timeline: --drawer-fade x;
+  }
+
+  @keyframes fade-drawer-backdrop {
+    0% { --drawer-backdrop: 1; }
+    100% { --drawer-backdrop: 0; }
+  }
 }
 
 .side-head {
@@ -1073,13 +1193,6 @@ code {
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--accent);
-}
-
-.modal-backdrop,
-.overlay {
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
 }
 
 .modal-card,
@@ -1263,13 +1376,18 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  min-inline-size: max(32px, var(--target-size));
+  min-block-size: max(32px, var(--target-size));
   border-radius: 999px;
   border: none;
   background: transparent;
   cursor: pointer;
   color: var(--ink-muted);
+}
+
+.icon-pill {
+  min-inline-size: max(38px, var(--target-size));
+  min-block-size: max(38px, var(--target-size));
 }
 
 .icon-btn:hover {
@@ -1525,12 +1643,48 @@ code {
   font-weight: 600;
 }
 
+.lan-qr-box {
+  align-items: flex-start;
+}
+
+.lan-url-col {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qr-frame {
+  flex-shrink: 0;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  line-height: 0;
+}
+
+.cert-steps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 .big-pin {
   margin: 4px 0 0;
   font-size: 1.65rem;
   font-weight: 700;
   letter-spacing: 0.22em;
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .mono-url {
@@ -1689,7 +1843,16 @@ code {
   }
 
   .vision-pip {
-    width: 180px;
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    width: 132px;
+    z-index: 9;
+    border-radius: 16px;
+  }
+
+  .pond-stage.has-whisper .vision-pip {
+    top: 46px;
   }
 
   .speech-bubble {

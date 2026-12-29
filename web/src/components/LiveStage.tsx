@@ -13,14 +13,12 @@ import {
   Moon,
   Phone,
   PhoneOff,
-  Plus,
   RefreshCw,
   Send,
   Settings,
   Sparkles,
   Sun,
   SwitchCamera,
-  Trash2,
   X
 } from 'lucide-react';
 import {
@@ -43,6 +41,8 @@ import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
 import { OmniRealtimeClient, type ToolConfirmRequest } from '../lib/omniClient';
 import { OmniVideoCapture, type CameraFacing, type VisionSource } from '../lib/omniVideo';
 import { MarimoOrb, type MarimoOrbState } from './MarimoOrb';
+import { ModalDialog } from './ModalDialog';
+import { SessionsDrawer } from './SessionsDrawer';
 
 interface LiveStageProps {
   settings: PublicAppSettings;
@@ -89,7 +89,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [visionSource, setVisionSource] = useState<VisionSource>('off');
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [facing, setFacing] = useState<CameraFacing>('user');
-  const [visionMenuOpen, setVisionMenuOpen] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
   const [captionText, setCaptionText] = useState('');
   const [captionPhase, setCaptionPhase] = useState<CaptionPhase>('recent');
@@ -120,6 +119,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const playerRef = useRef<OmniAudioPlayer | null>(null);
   const videoRef = useRef<OmniVideoCapture | null>(null);
   const previewElRef = useRef<HTMLVideoElement | null>(null);
+  const visionPopoverRef = useRef<HTMLDivElement | null>(null);
   const activeModalityRef = useRef<'audio' | 'omni'>('audio');
   const draftAssistantRef = useRef('');
   const joinedPrefixRef = useRef('');
@@ -479,7 +479,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   };
 
   const switchVision = async (nextSource: VisionSource, nextFacing = facing) => {
-    setVisionMenuOpen(false);
+    const pop = visionPopoverRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
+    try {
+      pop?.hidePopover?.();
+    } catch {
+      // ignore if already closed
+    }
     setStatusError('');
     setFacing(nextFacing);
 
@@ -645,6 +650,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           <button
             type="button"
             className="icon-pill"
+            aria-expanded={historyOpen}
+            aria-controls="sessions-drawer"
             onClick={() => {
               setHistoryOpen((v) => !v);
               void refreshSessions();
@@ -977,29 +984,31 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             <button
               type="button"
               className={`dock-btn${visionSource !== 'off' ? ' is-active' : ''}`}
-              onClick={() => setVisionMenuOpen((v) => !v)}
               aria-label="Camera and screen options"
-              aria-expanded={visionMenuOpen}
               title="Camera / screen"
+              popoverTarget="vision-action-panel"
             >
               {visionSource === 'screen' ? <MonitorUp size={19} /> : <Camera size={19} />}
             </button>
-            {visionMenuOpen && (
-              <div className="dock-popover">
-                <button type="button" onClick={() => void switchVision('off')}>
-                  Off
-                </button>
-                <button type="button" onClick={() => void switchVision('camera', 'user')}>
-                  <Camera size={15} /> Front camera
-                </button>
-                <button type="button" onClick={() => void switchVision('camera', 'environment')}>
-                  <SwitchCamera size={15} /> Rear camera
-                </button>
-                <button type="button" onClick={() => void switchVision('screen')}>
-                  <MonitorUp size={15} /> Share screen
-                </button>
-              </div>
-            )}
+            <div
+              ref={visionPopoverRef}
+              id="vision-action-panel"
+              className="dock-popover"
+              popover="auto"
+            >
+              <button type="button" onClick={() => void switchVision('off')}>
+                Off
+              </button>
+              <button type="button" onClick={() => void switchVision('camera', 'user')}>
+                <Camera size={15} aria-hidden="true" /> Front camera
+              </button>
+              <button type="button" onClick={() => void switchVision('camera', 'environment')}>
+                <SwitchCamera size={15} aria-hidden="true" /> Rear camera
+              </button>
+              <button type="button" onClick={() => void switchVision('screen')}>
+                <MonitorUp size={15} aria-hidden="true" /> Share screen
+              </button>
+            </div>
           </div>
 
           {liveState === 'active' || liveState === 'connecting' ? (
@@ -1055,92 +1064,54 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         </div>
       </footer>
 
-      {/* On-demand Sessions / History slide-over */}
-      {historyOpen && (
-        <div className="side-backdrop" onClick={() => setHistoryOpen(false)}>
-          <aside className="side-drawer" onClick={(e) => e.stopPropagation()} aria-label="Sessions">
-            <div className="side-head">
-              <strong>Sessions</strong>
-              <div className="inline-row">
-                <button type="button" className="btn-secondary btn-sm" onClick={handleNewSession}>
-                  <Plus size={14} /> New
-                </button>
-                <button type="button" className="icon-btn" onClick={() => setHistoryOpen(false)} aria-label="Close">
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-            <input
-              className="text-input search-input"
-              aria-label="Search saved conversations"
-              placeholder="Search saved conversations…"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                void refreshSessions(e.target.value);
-              }}
-            />
-            <div className="session-list">
-              {sessions.length === 0 ? (
-                <p className="muted-text empty-note">No saved sessions yet.</p>
-              ) : (
-                sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`session-row${s.id === activeChatId ? ' active' : ''}`}
-                  >
-                    <button type="button" className="session-main" onClick={() => void handleOpenSession(s.id)}>
-                      <div className="session-top">
-                        <strong>{s.title}</strong>
-                        {s.mode && <span className="mode-pill">{s.mode}</span>}
-                      </div>
-                      <span className="muted-text">{s.preview || `${s.messageCount} messages`}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      aria-label={`Delete ${s.title}`}
-                      onClick={async () => {
-                        await deleteChat(s.id);
-                        if (s.id === activeChatId) handleNewSession();
-                        void refreshSessions();
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </aside>
-        </div>
-      )}
+      {/* On-demand Sessions / History scroll-snap swipe drawer */}
+      <SessionsDrawer
+        open={historyOpen}
+        sessions={sessions}
+        activeChatId={activeChatId}
+        searchQuery={searchQuery}
+        onSearchChange={(q) => {
+          setSearchQuery(q);
+          void refreshSessions(q);
+        }}
+        onNewSession={handleNewSession}
+        onOpenSession={(id) => void handleOpenSession(id)}
+        onDeleteSession={async (id) => {
+          await deleteChat(id);
+          if (id === activeChatId) handleNewSession();
+          void refreshSessions();
+        }}
+        onClose={() => setHistoryOpen(false)}
+      />
 
       {/* Help modal */}
-      {helpOpen && (
-        <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
-          <div className="modal-card help-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Using My Marimo</h2>
-              <button type="button" className="icon-btn" onClick={() => setHelpOpen(false)} aria-label="Close help">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <ul className="help-list">
-                <li><strong>Natural conversation:</strong> Speak anytime while Marimo is listening or wrapping up a reply.</li>
-                <li><strong>Vision:</strong> Turn on your front or rear camera, or share your screen so Marimo can see what you are looking at.</li>
-                <li><strong>Phone access:</strong> Enable <strong>Settings → Phone Access</strong> on your computer to open My Marimo over Wi-Fi on your phone.</li>
-                <li><strong>Memory:</strong> Edit your personality, pinned facts, voice style, and reminders anytime in the Memory drawer.</li>
-                <li><strong>One live call at a time:</strong> Local engines support one active voice session at a time. Use <em>Take over here</em> if you switch devices.</li>
-              </ul>
-              <button type="button" className="btn-secondary" onClick={onRefreshStatus}>
-                <RefreshCw size={14} /> Recheck connection
-              </button>
-            </div>
+      <ModalDialog
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        ariaLabelledBy="help-dialog-title"
+        className="modal-dialog-panel"
+      >
+        <div className="modal-card help-card">
+          <div className="modal-header">
+            <h2 id="help-dialog-title">Using My Marimo</h2>
+            <button type="button" className="icon-btn" onClick={() => setHelpOpen(false)} aria-label="Close help">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="modal-body">
+            <ul className="help-list">
+              <li><strong>Natural conversation:</strong> Speak anytime while Marimo is listening or wrapping up a reply.</li>
+              <li><strong>Vision:</strong> Turn on your front or rear camera, or share your screen so Marimo can see what you are looking at.</li>
+              <li><strong>Phone access:</strong> Enable <strong>Settings → Phone Access</strong> on your computer to open My Marimo over Wi-Fi on your phone.</li>
+              <li><strong>Memory:</strong> Edit your personality, pinned facts, voice style, and reminders anytime in the Memory drawer.</li>
+              <li><strong>One live call at a time:</strong> Local engines support one active voice session at a time. Use <em>Take over here</em> if you switch devices.</li>
+            </ul>
+            <button type="button" className="btn-secondary" onClick={onRefreshStatus}>
+              <RefreshCw size={14} aria-hidden="true" /> Recheck connection
+            </button>
           </div>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 };

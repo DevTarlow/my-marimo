@@ -6,9 +6,18 @@ interface PairingScreenProps {
   onPaired: () => void;
 }
 
+function suggestDeviceName(): string {
+  if (typeof navigator === 'undefined') return 'Phone';
+  const ua = navigator.userAgent || '';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? 'Android phone' : 'Android tablet';
+  return 'Phone';
+}
+
 export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired }) => {
   const [pin, setPin] = useState('');
-  const [deviceName, setDeviceName] = useState('Phone');
+  const [deviceName, setDeviceName] = useState(suggestDeviceName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
