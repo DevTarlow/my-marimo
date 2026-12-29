@@ -512,6 +512,54 @@ export interface ParsedTextToolCall {
 }
 
 const MAX_TEXT_TOOL_RESULT_CHARS = 3_000;
+const MAX_COMPACT_DESC_CHARS = 110;
+
+function formatCompactParamType(schema: unknown): string {
+  if (!schema || typeof schema !== 'object') return 'any';
+  const s = schema as Record<string, unknown>;
+  if (Array.isArray(s.enum) && s.enum.length > 0 && s.enum.length <= 5) {
+    return s.enum.map((v) => JSON.stringify(v)).join('|');
+  }
+  const t = s.type;
+  if (t === 'string') return 'str';
+  if (t === 'integer') return 'int';
+  if (t === 'number') return 'num';
+  if (t === 'boolean') return 'bool';
+  if (t === 'array') return 'arr';
+  if (t === 'object') return 'obj';
+  if (Array.isArray(t)) {
+    const nonNull = t.filter((x) => x !== 'null');
+    if (nonNull.length > 0) return nonNull.map((x) => (x === 'string' ? 'str' : String(x))).join('|');
+  }
+  if (Array.isArray(s.anyOf)) {
+    const nonNull = s.anyOf
+      .map((item) => formatCompactParamType(item))
+      .filter((label) => label !== 'null' && label !== 'any');
+    if (nonNull.length > 0) return Array.from(new Set(nonNull)).join('|');
+  }
+  return 'any';
+}
+
+function formatCompactToolSignature(tool: UnifiedTool): string {
+  const schema = tool.inputSchema ?? {};
+  const properties =
+    schema.properties && typeof schema.properties === 'object'
+      ? (schema.properties as Record<string, unknown>)
+      : {};
+  const required = new Set(
+    Array.isArray(schema.required) ? schema.required.filter((x): x is string => typeof x === 'string') : []
+  );
+  const params = Object.entries(properties)
+    .map(([key, prop]) => `${key}${required.has(key) ? '' : '?'}: ${formatCompactParamType(prop)}`)
+    .join(', ');
+  const rawDesc = tool.description.replace(/\s+/g, ' ').trim();
+  const shortDesc =
+    rawDesc.length <= MAX_COMPACT_DESC_CHARS
+      ? rawDesc
+      : `${rawDesc.slice(0, MAX_COMPACT_DESC_CHARS - 3).trimEnd()}...`;
+  const src = tool.source === 'mcp' && tool.serverName ? ` [${tool.serverName}]` : ' [local]';
+  return `- ${tool.name}(${params})${src}: ${shortDesc}`;
+}
 
 /**
  * Compact prompt-based tool spec for turn_based text chat (llama-omni-server's
@@ -519,20 +567,12 @@ const MAX_TEXT_TOOL_RESULT_CHARS = 3_000;
  */
 export function formatTextToolPromptSection(tools: UnifiedTool[]): string {
   if (tools.length === 0) return '';
-  const defs = tools.map((t) => {
-    const src = t.source === 'mcp' && t.serverName ? `MCP:${t.serverName}` : 'local';
-    const desc = t.description.replace(/\s+/g, ' ').trim();
-    const params = JSON.stringify(t.inputSchema);
-    return `- \`${t.name}\` [${src}]: ${desc}\n  params: ${params}`;
-  });
   return [
     '## Tool Calling (Text Chat)',
-    'You can call tools listed below to read or update live data before answering.',
-    'To call a tool, respond with ONLY this single block and nothing else:',
-    '<tool_call>{"name":"TOOL_NAME","arguments":{}}</tool_call>',
-    'Wait for the tool result before giving your final answer. If no tool is needed, answer the user directly in plain text.',
-    'Available tools:',
-    ...defs
+    'To call a tool, reply with ONLY: <tool_call>{"name":"TOOL","arguments":{}}</tool_call>',
+    'Wait for the tool result before answering. Otherwise answer directly in plain text.',
+    'Tools:',
+    ...tools.map(formatCompactToolSignature)
   ].join('\n');
 }
 
@@ -580,6 +620,7 @@ export async function runTextChatWithTools(
   options: {
     tools: UnifiedTool[];
     systemPrompt: string;
+    answerSystemPrompt?: string;
     runTextTurn: (
       messages: Array<{ role: 'user' | 'assistant'; content: string }>,
       turnOptions: { systemPrompt: string; timeoutMs?: number }
@@ -608,6 +649,7 @@ export async function runTextChatWithTools(
 
     const tool = toolMap.get(call.name);
     let toolResult: string;
+    let toolSucceeded = false;
     if (!tool) {
       const validNames = options.tools.map((t) => t.name).join(', ');
       toolResult = `Error: Unknown tool "${call.name}". Available tools: ${validNames}.`;
@@ -624,6 +666,7 @@ export async function runTextChatWithTools(
       });
       try {
         toolResult = await tool.execute(call.arguments);
+        toolSucceeded = true;
       } catch (err) {
         toolResult = `Tool error: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -637,11 +680,22 @@ export async function runTextChatWithTools(
       role: 'user',
       content: `[Tool result for ${call.name}]\n${toolResult}\n\nNow answer the user directly and concisely using this tool result.`
     });
+
+    // Skip re-prefilling tool schemas on the answer pass once a tool succeeded.
+    if (toolSucceeded && options.answerSystemPrompt) {
+      const answer = (
+        await options.runTextTurn(conversation, {
+          systemPrompt: options.answerSystemPrompt,
+          timeoutMs: options.timeoutMs ?? 60_000
+        })
+      ).trim();
+      return { reply: answer, usedTools };
+    }
   }
 
   const finalReply = (
     await options.runTextTurn(conversation, {
-      systemPrompt: options.systemPrompt,
+      systemPrompt: options.answerSystemPrompt ?? options.systemPrompt,
       timeoutMs: options.timeoutMs ?? 60_000
     })
   ).trim();

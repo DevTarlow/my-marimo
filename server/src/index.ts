@@ -667,17 +667,29 @@ app.post('/api/chat/text', async (req, res) => {
           .filter(Boolean)
           .join('\n\n')
       : undefined;
-    const systemPrompt = await buildOmniSystemPrompt({
-      mcpSection,
-      dueReminders: due.due.map((r) => `${r.task} (due ${r.dueLabel})`),
-      modality: 'text',
-      fcEnabled: settings.omniFcEnabled,
-      language: settings.omniLanguage
-    });
+    const dueLabels = due.due.map((r) => `${r.task} (due ${r.dueLabel})`);
+    const [systemPrompt, answerSystemPrompt] = await Promise.all([
+      buildOmniSystemPrompt({
+        mcpSection,
+        dueReminders: dueLabels,
+        modality: 'text',
+        fcEnabled: settings.omniFcEnabled,
+        language: settings.omniLanguage
+      }),
+      settings.omniFcEnabled
+        ? buildOmniSystemPrompt({
+            dueReminders: dueLabels,
+            modality: 'text',
+            fcEnabled: false,
+            language: settings.omniLanguage
+          })
+        : Promise.resolve(undefined)
+    ]);
 
     const { reply, usedTools } = await runTextChatWithTools(messages, {
       tools: activeTools,
       systemPrompt,
+      answerSystemPrompt,
       runTextTurn: (msgs, opts) =>
         omniBridge.runTextTurn(msgs, {
           systemPrompt: opts.systemPrompt,

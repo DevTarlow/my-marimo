@@ -269,15 +269,18 @@ describe('OmniBridgeManager', () => {
       }
     ];
 
-    const calls: number[] = [];
+    const calls: Array<{ len: number; sys: string }> = [];
     const ok = await runTextChatWithTools([{ role: 'user', content: 'Check Lichen' }], {
       tools,
-      systemPrompt: 'sys',
-      runTextTurn: async (msgs) => {
-        calls.push(msgs.length);
+      systemPrompt: 'sys-with-tools',
+      answerSystemPrompt: 'sys-answer-only',
+      runTextTurn: async (msgs, opts) => {
+        calls.push({ len: msgs.length, sys: opts.systemPrompt });
         if (calls.length === 1) {
+          assert.equal(opts.systemPrompt, 'sys-with-tools');
           return '<tool_call>{"name":"get_my_snapshot","arguments":{}}</tool_call>';
         }
+        assert.equal(opts.systemPrompt, 'sys-answer-only');
         assert.match(msgs[msgs.length - 1]?.content ?? '', /Focus: Ship My Marimo/);
         return 'Your current focus is Ship My Marimo.';
       }
