@@ -21,6 +21,7 @@ export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
 export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
+export type OmniGatewayDialect = 'minicpm' | 'llama-realtime';
 export type OmniLanguage = 'en' | 'zh' | 'auto';
 
 export const MIN_OMNI_CONTEXT_TOKENS = 4096;
@@ -34,6 +35,7 @@ export interface AppSettings {
   runtimeMode: RuntimeMode;
   omniEngineUrl: string;
   omniGatewayUrl: string;
+  omniGatewayDialect: OmniGatewayDialect;
   omniApiKey: string;
   omniModelDir: string;
   omniFcEnabled: boolean;
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   runtimeMode: 'external-gateway',
   omniEngineUrl: 'http://127.0.0.1:19095',
   omniGatewayUrl: 'ws://127.0.0.1:8066/v1/realtime',
+  omniGatewayDialect: 'minicpm',
   omniApiKey: '',
   omniModelDir: path.join(DATA_DIR, 'models', 'MiniCPM-o-5_5'),
   omniFcEnabled: false,
@@ -154,6 +157,13 @@ function sanitizeRuntimeMode(value: unknown): RuntimeMode {
   return DEFAULT_SETTINGS.runtimeMode;
 }
 
+function sanitizeOmniGatewayDialect(value: unknown): OmniGatewayDialect {
+  if (value === 'llama-realtime') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.omniGatewayDialect;
+}
+
 function sanitizeOmniLanguage(value: unknown): OmniLanguage {
   if (value === 'en' || value === 'zh' || value === 'auto') {
     return value;
@@ -196,6 +206,7 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
       typeof raw.omniGatewayUrl === 'string'
         ? normalizeEndpoint(raw.omniGatewayUrl)
         : DEFAULT_SETTINGS.omniGatewayUrl,
+    omniGatewayDialect: sanitizeOmniGatewayDialect(raw.omniGatewayDialect),
     omniApiKey: typeof raw.omniApiKey === 'string' ? raw.omniApiKey.trim() : '',
     omniModelDir:
       typeof raw.omniModelDir === 'string' && raw.omniModelDir.trim()

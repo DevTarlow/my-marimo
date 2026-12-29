@@ -42,6 +42,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
+export type OmniGatewayDialect = 'minicpm' | 'llama-realtime';
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
@@ -52,6 +53,7 @@ export interface PublicAppSettings {
   runtimeMode: RuntimeMode;
   omniEngineUrl: string;
   omniGatewayUrl: string;
+  omniGatewayDialect: OmniGatewayDialect;
   omniModelDir: string;
   omniFcEnabled: boolean;
   omniVisionEnabled: boolean;

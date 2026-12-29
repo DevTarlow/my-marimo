@@ -31,6 +31,7 @@ import {
   type LanStatus,
   type McpConfig,
   type McpServerStatus,
+  type OmniGatewayDialect,
   type OmniStatus,
   type PublicAppSettings,
   type RuntimeMode
@@ -237,7 +238,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="settings-section">
                 <h3>Connection Mode</h3>
                 <p className="muted-text">
-                  All three modes connect to an OpenBMB <strong>MiniCPM-o 5.5</strong> backend (or a gateway using its <code>/v1/realtime</code> protocol).
+                  All three modes connect to an OpenBMB <strong>MiniCPM-o 5.5</strong> backend (or a gateway using its <code>/v1/realtime</code> protocol). Gateway / API mode can instead serve a llama.cpp omni model such as LFM3-Omni-2B when the <strong>llama.cpp realtime</strong> gateway protocol is selected below.
                 </p>
                 <div className="segmented">
                   {(
@@ -268,6 +269,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onBlur={(e) => void patch({ omniGatewayUrl: e.target.value })}
                       placeholder="ws://127.0.0.1:8066/v1/realtime"
                     />
+                    <label className="field-label">Gateway protocol</label>
+                    <div className="segmented">
+                      {(
+                        [
+                          ['minicpm', 'MiniCPM-o gateway'],
+                          ['llama-realtime', 'llama.cpp realtime (LFM3-Omni)']
+                        ] as Array<[OmniGatewayDialect, string]>
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={(settings.omniGatewayDialect ?? 'minicpm') === val ? 'active' : ''}
+                          onClick={() => void patch({ omniGatewayDialect: val })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="muted-text">
+                      llama.cpp realtime serves models such as LiquidAI LFM3-Omni-2B from
+                      a <code>llama serve</code> <code>/v1/realtime</code> endpoint. Voice is
+                      turn-based there: no video, tool calls, or custom voice clips.
+                    </p>
                     <label className="field-label" htmlFor="st-key">
                       API Key {settings.hasOmniApiKey ? `(saved: ${settings.omniApiKeyPreview})` : '(optional)'}
                     </label>
