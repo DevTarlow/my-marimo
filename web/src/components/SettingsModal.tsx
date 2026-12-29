@@ -534,19 +534,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
 
                 <h3>Vision</h3>
-                <label className="field-label" htmlFor="st-fps">Video frame rate</label>
-                <div className="segmented">
-                  {([0.5, 1, 2] as const).map((fps) => (
-                    <button
-                      key={fps}
-                      type="button"
-                      className={settings.omniVideoFps === fps ? 'active' : ''}
-                      onClick={() => void patch({ omniVideoFps: fps })}
-                    >
-                      {fps} fps
-                    </button>
-                  ))}
-                </div>
+                <p className="muted-text">
+                  Captures 1 frame per 1-second audio unit to stay in sync with MiniCPM-o 5.5.
+                </p>
 
                 <label className="toggle-row">
                   <div>

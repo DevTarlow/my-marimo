@@ -13,7 +13,6 @@ const baseSettings: PublicAppSettings = {
   omniModelDir: '/data/models/MiniCPM-o-5_5',
   omniFcEnabled: false,
   omniVisionEnabled: false,
-  omniVideoFps: 1,
   omniUseTts: true,
   omniOutputVolume: 100,
   omniVoiceFile: '',

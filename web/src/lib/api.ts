@@ -45,7 +45,6 @@ export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
-export type OmniVideoFps = 0.5 | 1 | 2;
 export type OmniLanguage = 'en' | 'zh' | 'auto';
 export type ChatMode = 'text' | 'voice' | 'omni';
 
@@ -56,7 +55,6 @@ export interface PublicAppSettings {
   omniModelDir: string;
   omniFcEnabled: boolean;
   omniVisionEnabled: boolean;
-  omniVideoFps: OmniVideoFps;
   omniUseTts: boolean;
   omniOutputVolume: number;
   omniVoiceFile: string;

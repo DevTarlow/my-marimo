@@ -21,7 +21,6 @@ export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
 export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
-export type OmniVideoFps = 0.5 | 1 | 2;
 export type OmniLanguage = 'en' | 'zh' | 'auto';
 
 export const MIN_OMNI_CONTEXT_TOKENS = 4096;
@@ -39,7 +38,6 @@ export interface AppSettings {
   omniModelDir: string;
   omniFcEnabled: boolean;
   omniVisionEnabled: boolean;
-  omniVideoFps: OmniVideoFps;
   omniUseTts: boolean;
   omniOutputVolume: number;
   omniVoiceFile: string;
@@ -91,7 +89,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   omniModelDir: path.join(DATA_DIR, 'models', 'MiniCPM-o-5_5'),
   omniFcEnabled: false,
   omniVisionEnabled: false,
-  omniVideoFps: 1,
   omniUseTts: true,
   omniOutputVolume: 100,
   omniVoiceFile: '',
@@ -155,13 +152,6 @@ function sanitizeRuntimeMode(value: unknown): RuntimeMode {
   return DEFAULT_SETTINGS.runtimeMode;
 }
 
-function sanitizeVideoFps(value: unknown): OmniVideoFps {
-  if (value === 0.5 || value === 1 || value === 2) {
-    return value;
-  }
-  return DEFAULT_SETTINGS.omniVideoFps;
-}
-
 function sanitizeOmniLanguage(value: unknown): OmniLanguage {
   if (value === 'en' || value === 'zh' || value === 'auto') {
     return value;
@@ -215,7 +205,6 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
       typeof raw.omniVisionEnabled === 'boolean'
         ? raw.omniVisionEnabled
         : DEFAULT_SETTINGS.omniVisionEnabled,
-    omniVideoFps: sanitizeVideoFps(raw.omniVideoFps),
     omniUseTts:
       typeof raw.omniUseTts === 'boolean' ? raw.omniUseTts : DEFAULT_SETTINGS.omniUseTts,
     omniOutputVolume: sanitizeNotificationVolume(

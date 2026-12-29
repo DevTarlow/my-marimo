@@ -12,6 +12,7 @@ A calm, local-first **omni assistant** built for **OpenBMB `MiniCPM-o 5.5`** —
 - **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/VOICE.md`, `data/REMINDERS.md`, `data/notes/YYYY-MM-DD.md`, and persistent `data/chats/*.json`.
 - **Original adaptive pond UI:** Light Moss and Dark Moss themes centered around the living Marimo moss-ball presence across wide desktop, narrow corner windows, and mobile portrait.
 - **Opt-in phone / LAN access:** Self-signed HTTPS listener with single-use 6-digit PIN pairing and revocable device tokens. Loopback (`127.0.0.1:3456`) remains the default.
+- **Voice & language controls:** Reply language selector (`English` default, `Chinese`, or `Auto-match`), TTS toggle, output volume slider, and optional custom `.wav` reference voice upload in **Settings → Audio & Video**.
 - **Gated live tool calling + MCP:** Function calling (`fc_mode`) stays off by default for smooth real-time speech on consumer GPUs, and can be toggled on for high-VRAM setups or API backends (with `Allow` / `Always allow` / `Deny` confirmation cards).
 
 ## Requirements
@@ -86,7 +87,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 | `MARIMO_LLAMA_OMNI_BIN` | auto-detected | Override path to `llama-omni-server`. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for `turn_based` reflection extraction. |
 | `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev. |
-| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniVideoFps`, `omniUseTts`, `omniOutputVolume`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
+| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 
 ## Data and state
@@ -124,6 +125,7 @@ There is no lint script yet.
 ## Known limits
 
 - Live voice/video calls stream **1-second (16,000-sample) audio units** paired with on-demand video frames and a **200 ms playback jitter buffer** (matching `llama.cpp-omni`'s TDM cadence), and use a compact voice prompt (~400 tokens) so channel startup stays fast.
+- Custom `.wav` reference voices require **External Engine** (`:19095`) or **Managed Local** mode; external Python gateways (`:8066`) strip reference voice keys and always use the built-in voice. The reply language defaults to English (`omniLanguage: "en"`).
 - `llama-omni-server` supports **one active full-duplex session** at a time. Opening a second tab or device shows a busy prompt with **Take over here** (or **Release lock** on the host).
 - Function calling (`omniFcEnabled`) is **off by default** in live voice sessions because local consumer hardware (e.g., 12 GB VRAM / 32 GB Mac) can stutter under continuous audio + FC compute; use a hosted API or high-VRAM server if enabling it.
 - Typed text messages and **Reflect & Save** run via `turn_based` WebSocket mode (TTS off). If a live call holds the single-session lock or the model is offline, **Reflect & Save** falls back to a compact deterministic transcript summary.
