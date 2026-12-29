@@ -419,10 +419,16 @@ export class OmniBridgeManager {
             if (typeof event.session_id === 'string') {
               backendSessionId = event.session_id;
             }
+            const wireMessages = systemPrompt.trim()
+              ? [
+                  { role: 'system', content: systemPrompt },
+                  ...messages.map((m) => ({ role: m.role, content: m.content }))
+                ]
+              : messages.map((m) => ({ role: m.role, content: m.content }));
             sendJson(socket, {
               type: 'input.append',
               input: {
-                messages: messages.map((m) => ({ role: m.role, content: m.content })),
+                messages: wireMessages,
                 streaming: true
               }
             });

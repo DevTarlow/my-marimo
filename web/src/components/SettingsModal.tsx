@@ -576,9 +576,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <label className="toggle-row">
                   <div>
-                    <strong>Function calling in live voice (experimental)</strong>
+                    <strong>Function calling (experimental)</strong>
                     <span className="muted-text">
-                      Off by default. Best for API or 24 GB+ GPUs — may stutter speech on 12 GB cards or laptops.
+                      Off by default. Exposes built-in and active MCP tools in both live voice calls and typed text chat. May stutter speech on 12 GB cards or laptops.
                     </span>
                   </div>
                   <input
@@ -732,7 +732,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
                 <p className="muted-text">
-                  Edit <code>data/mcp.json</code> or toggle servers below. Active MCP tools are only exposed during live calls when <strong>Function calling</strong> is enabled.
+                  Edit <code>data/mcp.json</code> or toggle servers below. Active MCP tools are exposed in live calls and typed text chat when <strong>Function calling</strong> is enabled.
                 </p>
                 {mcpStatuses.length === 0 ? (
                   <p className="muted-text">No MCP servers configured yet.</p>

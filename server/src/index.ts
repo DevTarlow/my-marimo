@@ -74,7 +74,13 @@ import {
   runEnvCheck,
   type ModelProviderId
 } from './runtime.js';
-import { formatMcpRoutingSection, getActiveTools, toOpenAiTools } from './tools.js';
+import {
+  formatMcpRoutingSection,
+  formatTextToolPromptSection,
+  getActiveTools,
+  runTextChatWithTools,
+  toOpenAiTools
+} from './tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -654,17 +660,31 @@ app.post('/api/chat/text', async (req, res) => {
     ]);
     const activeTools = settings.omniFcEnabled ? getActiveTools(mcpManager, mcpConfig) : [];
     const mcpSection = settings.omniFcEnabled
-      ? formatMcpRoutingSection(activeTools, mcpManager.getStatuses(mcpConfig))
+      ? [
+          formatMcpRoutingSection(activeTools, mcpManager.getStatuses(mcpConfig)),
+          formatTextToolPromptSection(activeTools)
+        ]
+          .filter(Boolean)
+          .join('\n\n')
       : undefined;
     const systemPrompt = await buildOmniSystemPrompt({
       mcpSection,
       dueReminders: due.due.map((r) => `${r.task} (due ${r.dueLabel})`),
       modality: 'text',
-      fcEnabled: false,
+      fcEnabled: settings.omniFcEnabled,
       language: settings.omniLanguage
     });
 
-    const reply = await omniBridge.runTextTurn(messages, { systemPrompt, timeoutMs: 60_000 });
+    const { reply, usedTools } = await runTextChatWithTools(messages, {
+      tools: activeTools,
+      systemPrompt,
+      runTextTurn: (msgs, opts) =>
+        omniBridge.runTextTurn(msgs, {
+          systemPrompt: opts.systemPrompt,
+          timeoutMs: opts.timeoutMs
+        }),
+      timeoutMs: 60_000
+    });
     const stored: StoredChatMessage[] = [
       ...messages.map((m, idx) => ({
         id: `u-${Date.now()}-${idx}`,
@@ -682,7 +702,7 @@ app.post('/api/chat/text', async (req, res) => {
       mode: 'text',
       messages: stored
     });
-    res.json({ reply, chat: saved });
+    res.json({ reply, chat: saved, usedTools });
   } catch (err) {
     if (err instanceof OmniBusyError) {
       res.status(409).json({ error: err.message, code: 'session_busy' });

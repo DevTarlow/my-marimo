@@ -9,6 +9,7 @@ import {
   buildNormalizedSessionInit,
   wrapFcUpstreamEvent
 } from './omni-bridge.js';
+import { parseTextToolCall, runTextChatWithTools, type UnifiedTool } from './tools.js';
 
 function createMockBackend(): Promise<{
   port: number;
@@ -215,6 +216,84 @@ describe('OmniBridgeManager', () => {
     const init = backend.received.find((m) => m.type === 'session.init');
     assert.equal((init?.payload as Record<string, unknown>)?.mode, 'turn_based');
     assert.equal((init?.payload as Record<string, unknown>)?.use_tts, false);
+    const append = backend.received.find((m) => m.type === 'input.append');
+    const sentMessages = (append?.input as { messages?: Array<{ role: string; content: string }> })?.messages ?? [];
+    assert.equal(sentMessages[0]?.role, 'system');
+    assert.equal(sentMessages[0]?.content, 'Short reply.');
+    assert.equal(sentMessages[1]?.role, 'user');
+    assert.equal(sentMessages[1]?.content, 'hi');
+  });
+
+  it('parses text tool calls and runs MCP tools in typed chat while blocking confirm-gated tools', async () => {
+    assert.deepEqual(
+      parseTextToolCall('<tool_call>{"name":"get_my_snapshot","arguments":{}}</tool_call>'),
+      { name: 'get_my_snapshot', arguments: {} }
+    );
+    assert.deepEqual(
+      parseTextToolCall('Sure!\n<tool_call>\n```json\n{"name":"list_tasks","arguments":{"status":"open"}}\n```\n</tool_call>'),
+      { name: 'list_tasks', arguments: { status: 'open' } }
+    );
+    assert.equal(parseTextToolCall('Just a normal answer.'), null);
+
+    let executed = 0;
+    const tools: UnifiedTool[] = [
+      {
+        name: 'get_my_snapshot',
+        displayName: 'get_my_snapshot',
+        description: 'Snapshot',
+        inputSchema: { type: 'object', properties: {} },
+        source: 'mcp',
+        serverId: 'lichen-mcp',
+        serverName: 'lichen-mcp',
+        originalName: 'get_my_snapshot',
+        requireConfirm: false,
+        execute: async () => {
+          executed += 1;
+          return 'Focus: Ship My Marimo';
+        }
+      },
+      {
+        name: 'archive_note',
+        displayName: 'archive_note',
+        description: 'Archive a note',
+        inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+        source: 'mcp',
+        serverId: 'lichen-mcp',
+        serverName: 'lichen-mcp',
+        originalName: 'archive_note',
+        requireConfirm: true,
+        execute: async () => {
+          executed += 1;
+          return 'archived';
+        }
+      }
+    ];
+
+    const calls: number[] = [];
+    const ok = await runTextChatWithTools([{ role: 'user', content: 'Check Lichen' }], {
+      tools,
+      systemPrompt: 'sys',
+      runTextTurn: async (msgs) => {
+        calls.push(msgs.length);
+        if (calls.length === 1) {
+          return '<tool_call>{"name":"get_my_snapshot","arguments":{}}</tool_call>';
+        }
+        assert.match(msgs[msgs.length - 1]?.content ?? '', /Focus: Ship My Marimo/);
+        return 'Your current focus is Ship My Marimo.';
+      }
+    });
+    assert.equal(ok.reply, 'Your current focus is Ship My Marimo.');
+    assert.equal(ok.usedTools.length, 1);
+    assert.equal(ok.usedTools[0]?.name, 'get_my_snapshot');
+    assert.equal(executed, 1);
+
+    const blocked = await runTextChatWithTools([{ role: 'user', content: 'Archive note abc' }], {
+      tools,
+      systemPrompt: 'sys',
+      runTextTurn: async () => '<tool_call>{"name":"archive_note","arguments":{"id":"abc"}}</tool_call>'
+    });
+    assert.match(blocked.reply, /confirmation/i);
+    assert.equal(executed, 1);
   });
 
   it('enforces single-session busy lock until takeover is requested', async () => {

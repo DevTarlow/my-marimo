@@ -505,3 +505,145 @@ export function toOpenAiTools(tools: UnifiedTool[]): OpenAiToolDefinition[] {
     };
   });
 }
+
+export interface ParsedTextToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+const MAX_TEXT_TOOL_RESULT_CHARS = 3_000;
+
+/**
+ * Compact prompt-based tool spec for turn_based text chat (llama-omni-server's
+ * turn_based mode does not parse native fc_duplex tool schemas).
+ */
+export function formatTextToolPromptSection(tools: UnifiedTool[]): string {
+  if (tools.length === 0) return '';
+  const defs = tools.map((t) => {
+    const src = t.source === 'mcp' && t.serverName ? `MCP:${t.serverName}` : 'local';
+    const desc = t.description.replace(/\s+/g, ' ').trim();
+    const params = JSON.stringify(t.inputSchema);
+    return `- \`${t.name}\` [${src}]: ${desc}\n  params: ${params}`;
+  });
+  return [
+    '## Tool Calling (Text Chat)',
+    'You can call tools listed below to read or update live data before answering.',
+    'To call a tool, respond with ONLY this single block and nothing else:',
+    '<tool_call>{"name":"TOOL_NAME","arguments":{}}</tool_call>',
+    'Wait for the tool result before giving your final answer. If no tool is needed, answer the user directly in plain text.',
+    'Available tools:',
+    ...defs
+  ].join('\n');
+}
+
+export function parseTextToolCall(text: string): ParsedTextToolCall | null {
+  const match = text.match(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/i);
+  if (!match) return null;
+  let body = match[1].trim();
+  const fenced = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) {
+    body = fenced[1].trim();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const obj = parsed as Record<string, unknown>;
+  const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+  if (!name) return null;
+  let args: Record<string, unknown> = {};
+  if (obj.arguments && typeof obj.arguments === 'object' && !Array.isArray(obj.arguments)) {
+    args = obj.arguments as Record<string, unknown>;
+  } else if (typeof obj.arguments === 'string') {
+    try {
+      const parsedArgs = JSON.parse(obj.arguments) as unknown;
+      if (parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs)) {
+        args = parsedArgs as Record<string, unknown>;
+      }
+    } catch {
+      args = {};
+    }
+  }
+  return { name, arguments: args };
+}
+
+export interface TextToolRunResult {
+  reply: string;
+  usedTools: Array<{ name: string; source: 'builtin' | 'mcp'; serverName?: string }>;
+}
+
+export async function runTextChatWithTools(
+  initialMessages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  options: {
+    tools: UnifiedTool[];
+    systemPrompt: string;
+    runTextTurn: (
+      messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+      turnOptions: { systemPrompt: string; timeoutMs?: number }
+    ) => Promise<string>;
+    maxSteps?: number;
+    timeoutMs?: number;
+  }
+): Promise<TextToolRunResult> {
+  const toolMap = new Map(options.tools.map((t) => [t.name, t]));
+  const maxSteps = options.maxSteps ?? 4;
+  const conversation = initialMessages.map((m) => ({ role: m.role, content: m.content }));
+  const usedTools: Array<{ name: string; source: 'builtin' | 'mcp'; serverName?: string }> = [];
+
+  for (let step = 0; step < maxSteps; step += 1) {
+    const reply = (
+      await options.runTextTurn(conversation, {
+        systemPrompt: options.systemPrompt,
+        timeoutMs: options.timeoutMs ?? 60_000
+      })
+    ).trim();
+
+    const call = options.tools.length > 0 ? parseTextToolCall(reply) : null;
+    if (!call) {
+      return { reply, usedTools };
+    }
+
+    const tool = toolMap.get(call.name);
+    let toolResult: string;
+    if (!tool) {
+      const validNames = options.tools.map((t) => t.name).join(', ');
+      toolResult = `Error: Unknown tool "${call.name}". Available tools: ${validNames}.`;
+    } else if (tool.requireConfirm) {
+      return {
+        reply: `I need your confirmation before running \`${tool.displayName}\`${tool.serverName ? ` (from \`${tool.serverName}\`)` : ''}. Approval prompts aren't supported in typed chat yet — run it in a live voice call or set \`requireConfirm: false\` in \`data/mcp.json\`.`,
+        usedTools
+      };
+    } else {
+      usedTools.push({
+        name: tool.name,
+        source: tool.source,
+        ...(tool.serverName ? { serverName: tool.serverName } : {})
+      });
+      try {
+        toolResult = await tool.execute(call.arguments);
+      } catch (err) {
+        toolResult = `Tool error: ${err instanceof Error ? err.message : String(err)}`;
+      }
+      if (toolResult.length > MAX_TEXT_TOOL_RESULT_CHARS) {
+        toolResult = `${toolResult.slice(0, MAX_TEXT_TOOL_RESULT_CHARS)}\n...(truncated)`;
+      }
+    }
+
+    conversation.push({ role: 'assistant', content: reply });
+    conversation.push({
+      role: 'user',
+      content: `[Tool result for ${call.name}]\n${toolResult}\n\nNow answer the user directly and concisely using this tool result.`
+    });
+  }
+
+  const finalReply = (
+    await options.runTextTurn(conversation, {
+      systemPrompt: options.systemPrompt,
+      timeoutMs: options.timeoutMs ?? 60_000
+    })
+  ).trim();
+  return { reply: finalReply, usedTools };
+}
