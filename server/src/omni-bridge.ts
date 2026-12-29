@@ -360,7 +360,11 @@ export class OmniBridgeManager {
     const backendHttpBase = resolveBackendHttpBase(settings, this.deps.getManagedEngineUrl());
     const systemPrompt =
       options.systemPrompt ??
-      (await buildOmniSystemPrompt({ modality: 'text', fcEnabled: false }));
+      (await buildOmniSystemPrompt({
+        modality: 'text',
+        fcEnabled: false,
+        language: settings.omniLanguage
+      }));
     const timeoutMs = options.timeoutMs ?? 45_000;
 
     this.textTurnBusy = true;
@@ -730,7 +734,8 @@ export class OmniBridgeManager {
       mcpSection,
       dueReminders: due.map((r) => `${r.task} (due ${r.dueLabel})`),
       modality: requestedModality,
-      fcEnabled: handle.info.fcEnabled
+      fcEnabled: handle.info.fcEnabled,
+      language: settings.omniLanguage
     });
 
     let refAudioBase64: string | undefined;

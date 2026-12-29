@@ -22,6 +22,7 @@ export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
 export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
 export type OmniVideoFps = 0.5 | 1 | 2;
+export type OmniLanguage = 'en' | 'zh' | 'auto';
 
 export const MIN_OMNI_CONTEXT_TOKENS = 4096;
 export const DEFAULT_OMNI_CONTEXT_TOKENS = 16384;
@@ -42,6 +43,7 @@ export interface AppSettings {
   omniUseTts: boolean;
   omniOutputVolume: number;
   omniVoiceFile: string;
+  omniLanguage: OmniLanguage;
   omniMoeCpuLayers: number | null;
   omniContextSize: number;
   managedEnginePort: number;
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   omniUseTts: true,
   omniOutputVolume: 100,
   omniVoiceFile: '',
+  omniLanguage: 'en',
   omniMoeCpuLayers: null,
   omniContextSize: DEFAULT_OMNI_CONTEXT_TOKENS,
   managedEnginePort: DEFAULT_MANAGED_ENGINE_PORT,
@@ -159,6 +162,13 @@ function sanitizeVideoFps(value: unknown): OmniVideoFps {
   return DEFAULT_SETTINGS.omniVideoFps;
 }
 
+function sanitizeOmniLanguage(value: unknown): OmniLanguage {
+  if (value === 'en' || value === 'zh' || value === 'auto') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.omniLanguage;
+}
+
 function sanitizePort(value: unknown, fallback: number): number {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65535) {
     return value;
@@ -215,6 +225,7 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
       typeof raw.omniVoiceFile === 'string'
         ? raw.omniVoiceFile.trim().replace(/[^a-zA-Z0-9_.-]/g, '')
         : '',
+    omniLanguage: sanitizeOmniLanguage(raw.omniLanguage),
     omniMoeCpuLayers: sanitizeMoeLayers(raw.omniMoeCpuLayers),
     omniContextSize: sanitizeContextSize(raw.omniContextSize),
     managedEnginePort: sanitizePort(raw.managedEnginePort, DEFAULT_MANAGED_ENGINE_PORT),

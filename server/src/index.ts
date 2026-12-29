@@ -660,7 +660,8 @@ app.post('/api/chat/text', async (req, res) => {
       mcpSection,
       dueReminders: due.due.map((r) => `${r.task} (due ${r.dueLabel})`),
       modality: 'text',
-      fcEnabled: false
+      fcEnabled: false,
+      language: settings.omniLanguage
     });
 
     const reply = await omniBridge.runTextTurn(messages, { systemPrompt, timeoutMs: 60_000 });

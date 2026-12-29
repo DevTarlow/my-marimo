@@ -152,3 +152,16 @@ describe('estimateCorePromptTokens', () => {
     assert.equal(await memory.estimateCorePromptTokens(), 0);
   });
 });
+
+describe('buildOmniSystemPrompt language directive', () => {
+  it('prepends English by default, Chinese when set to zh, and auto-match for auto', async () => {
+    const en = await memory.buildOmniSystemPrompt({ modality: 'audio' });
+    assert.match(en, /^## Language\nAlways understand and reply strictly in English/);
+
+    const zh = await memory.buildOmniSystemPrompt({ modality: 'audio', language: 'zh' });
+    assert.match(zh, /^## Language\n请始终使用自然、简洁的简体中文/);
+
+    const auto = await memory.buildOmniSystemPrompt({ modality: 'audio', language: 'auto' });
+    assert.match(auto, /^## Language\nMatch the language the user speaks or writes in/);
+  });
+});

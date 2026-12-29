@@ -423,6 +423,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'live' && (
               <div className="settings-section">
                 <h3>Voice &amp; Speech</h3>
+                <div className="field-stack">
+                  <label className="field-label">Reply &amp; voice language</label>
+                  <div className="segmented">
+                    {(
+                      [
+                        ['en', 'English'],
+                        ['zh', 'Chinese (中文)'],
+                        ['auto', 'Auto-match']
+                      ] as const
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={(settings.omniLanguage ?? 'en') === val ? 'active' : ''}
+                        onClick={() => void patch({ omniLanguage: val })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="muted-text">
+                    Applies to new conversations. End and restart an active call after changing language.
+                  </p>
+                </div>
+
                 <label className="toggle-row">
                   <div>
                     <strong>Speak replies aloud</strong>

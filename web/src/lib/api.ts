@@ -46,6 +46,7 @@ export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
 export type OmniVideoFps = 0.5 | 1 | 2;
+export type OmniLanguage = 'en' | 'zh' | 'auto';
 export type ChatMode = 'text' | 'voice' | 'omni';
 
 export interface PublicAppSettings {
@@ -59,6 +60,7 @@ export interface PublicAppSettings {
   omniUseTts: boolean;
   omniOutputVolume: number;
   omniVoiceFile: string;
+  omniLanguage: OmniLanguage;
   omniMoeCpuLayers: number | null;
   omniContextSize: number;
   managedEnginePort: number;

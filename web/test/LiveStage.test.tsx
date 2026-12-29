@@ -17,6 +17,7 @@ const baseSettings: PublicAppSettings = {
   omniUseTts: true,
   omniOutputVolume: 100,
   omniVoiceFile: '',
+  omniLanguage: 'en',
   omniMoeCpuLayers: null,
   omniContextSize: 16384,
   managedEnginePort: 19096,

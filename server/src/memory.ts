@@ -591,12 +591,24 @@ export interface BuildOmniSystemPromptOptions {
   dueReminders?: string[];
   modality?: 'audio' | 'omni' | 'text';
   fcEnabled?: boolean;
+  language?: 'en' | 'zh' | 'auto';
+}
+
+function formatLanguageDirective(language: 'en' | 'zh' | 'auto' = 'en'): string {
+  if (language === 'zh') {
+    return '## Language\n请始终使用自然、简洁的简体中文回复和说话。除非用户明确要求使用英文，否则不要切换到英文。';
+  }
+  if (language === 'auto') {
+    return '## Language\nMatch the language the user speaks or writes in (reply in English when addressed in English, and in Chinese when addressed in Chinese).';
+  }
+  return '## Language\nAlways understand and reply strictly in English (both text and spoken voice). Do not switch to Chinese unless the user explicitly asks you to speak Chinese.';
 }
 
 export async function buildOmniSystemPrompt(
   options: BuildOmniSystemPromptOptions = {}
 ): Promise<string> {
   const base = await buildSystemPrompt({ mcpSection: options.fcEnabled ? options.mcpSection : undefined });
+  const languageBlock = formatLanguageDirective(options.language ?? 'en');
   const extras: string[] = [];
 
   if (options.modality === 'audio' || options.modality === 'omni') {
@@ -621,7 +633,8 @@ export async function buildOmniSystemPrompt(
     );
   }
 
-  return extras.length > 0 ? `${base}\n\n${extras.join('\n')}` : base;
+  const head = `${languageBlock}\n\n${base}`;
+  return extras.length > 0 ? `${head}\n\n${extras.join('\n')}` : head;
 }
 
 export type AssistantStats = CompanionStats;
