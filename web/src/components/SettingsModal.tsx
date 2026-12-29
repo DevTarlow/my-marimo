@@ -236,6 +236,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'runtime' && !isLanClient && (
               <div className="settings-section">
                 <h3>Connection Mode</h3>
+                <p className="muted-text">
+                  All three modes connect to an OpenBMB <strong>MiniCPM-o 5.5</strong> backend (or a gateway using its <code>/v1/realtime</code> protocol).
+                </p>
                 <div className="segmented">
                   {(
                     [
