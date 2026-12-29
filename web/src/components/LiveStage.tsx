@@ -590,13 +590,22 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               ? 'idle'
               : 'sleepy';
 
-  const statusHeadline =
+  const statusHeadline: React.ReactNode =
     liveState === 'connecting'
       ? 'Opening channel…'
       : isSpeaking
         ? 'Speaking'
         : isThinking
-          ? 'Thinking…'
+          ? (
+              <span className="thinking-label">
+                Thinking
+                <span className="thinking-dots" aria-hidden="true">
+                  <span>.</span>
+                  <span>.</span>
+                  <span>.</span>
+                </span>
+              </span>
+            )
           : liveState === 'active'
             ? muted
               ? 'Mic muted'
