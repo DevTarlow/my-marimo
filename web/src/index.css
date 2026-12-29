@@ -674,17 +674,15 @@ code {
   }
 }
 
-/* ── Speech Bubble Above Orb & Alerts ────────────────────────────────────── */
+/* ── Speech Bubble Below Status Text & Alerts ──────────────────────────── */
 
 .speech-bubble {
-  position: absolute;
-  bottom: calc(100% + 18px);
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
+  margin-top: 2px;
   z-index: 12;
-  width: max-content;
+  width: fit-content;
   min-width: 96px;
-  max-width: min(460px, calc(100vw - 40px));
+  max-width: min(480px, calc(100vw - 40px));
   border-radius: 22px;
   background: var(--bubble-bg);
   border: 1px solid var(--border-strong);
@@ -692,7 +690,7 @@ code {
   text-align: left;
   font-size: 0.98rem;
   line-height: 1.5;
-  transform-origin: center bottom;
+  transform-origin: center top;
   transition: opacity 0.8s ease;
   animation: bubblePop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -713,7 +711,7 @@ code {
 }
 
 .speech-bubble__scroll {
-  max-height: clamp(104px, calc(50dvh - 190px), 230px);
+  max-height: clamp(96px, 28dvh, 210px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -722,7 +720,7 @@ code {
 }
 
 .pond-stage.has-whisper .speech-bubble__scroll {
-  max-height: clamp(84px, calc(50dvh - 232px), 196px);
+  max-height: clamp(84px, 24dvh, 180px);
 }
 
 .speech-bubble.has-overflow-top .speech-bubble__scroll {
@@ -738,12 +736,12 @@ code {
 
 .speech-bubble__tail {
   position: absolute;
-  bottom: -11px;
+  top: -11px;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scaleY(-1);
   display: block;
   pointer-events: none;
-  filter: drop-shadow(0 6px 8px rgba(18, 34, 22, 0.08));
+  filter: drop-shadow(0 -4px 6px rgba(18, 34, 22, 0.06));
 }
 
 .speech-bubble__tail-fill {
@@ -757,7 +755,7 @@ code {
 @keyframes bubblePop {
   from {
     opacity: 0;
-    translate: 0 6px;
+    translate: 0 -6px;
     scale: 0.97;
   }
   to {
@@ -1268,15 +1266,22 @@ dialog::backdrop {
   border-top: 1px solid var(--border);
 }
 
+.settings-card {
+  width: min(740px, calc(100vw - 24px));
+}
+
 .settings-layout {
   display: flex;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   flex: 1;
 }
 
 .settings-tabs {
-  width: 175px;
+  width: 185px;
   flex-shrink: 0;
+  overflow-y: auto;
   padding: 14px 10px;
   border-right: 1px solid var(--border);
   display: flex;
@@ -1837,15 +1842,21 @@ dialog::backdrop {
 
   .settings-tabs {
     width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
     flex-direction: row;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow-x: visible;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 8px;
+    padding: 8px 10px;
+    gap: 4px;
   }
 
   .tab-btn {
     white-space: nowrap;
+    padding: 7px 11px;
+    font-size: var(--text-sm);
   }
 
   .env-grid,
@@ -1873,12 +1884,12 @@ dialog::backdrop {
   }
 
   .speech-bubble__scroll {
-    max-height: clamp(88px, calc(50dvh - 180px), 175px);
+    max-height: clamp(84px, 24dvh, 170px);
     padding: 10px 15px;
   }
 
   .pond-stage.has-whisper .speech-bubble__scroll {
-    max-height: clamp(76px, calc(50dvh - 216px), 148px);
+    max-height: clamp(72px, 20dvh, 144px);
   }
 }
 

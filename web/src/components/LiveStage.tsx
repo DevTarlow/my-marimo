@@ -736,41 +736,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         <div className="presence-wrap">
           <div className="orb-area">
             <div className="orb-anchor">
-              {showCaptions && captionText && !composerOpen && (
-                <div
-                  key={captionTurnKey}
-                  className={`speech-bubble speech-bubble--${captionPhase}${captionOverflowTop ? ' has-overflow-top' : ''}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div
-                    ref={captionScrollRef}
-                    className="speech-bubble__scroll"
-                    onScroll={updateCaptionOverflow}
-                  >
-                    <p>{captionText}</p>
-                  </div>
-                  <svg
-                    className="speech-bubble__tail"
-                    width="22"
-                    height="12"
-                    viewBox="0 0 22 12"
-                    aria-hidden="true"
-                  >
-                    <path
-                      className="speech-bubble__tail-fill"
-                      d="M0 0 H22 L13.8 9.2 Q11 12 8.2 9.2 Z"
-                    />
-                    <path
-                      className="speech-bubble__tail-stroke"
-                      d="M1 0 L8.2 9.2 Q11 12 13.8 9.2 L21 0"
-                      fill="none"
-                      strokeWidth="1.25"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </div>
-              )}
               <MarimoOrb
                 state={orbState}
                 inputLevel={inputLevel}
@@ -799,6 +764,41 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                     : omniStatus?.error || 'Connect your AI engine in Settings to start talking.'}
               </p>
             </div>
+            {showCaptions && captionText && !composerOpen && (
+              <div
+                key={captionTurnKey}
+                className={`speech-bubble speech-bubble--${captionPhase}${captionOverflowTop ? ' has-overflow-top' : ''}`}
+                role="status"
+                aria-live="polite"
+              >
+                <svg
+                  className="speech-bubble__tail"
+                  width="22"
+                  height="12"
+                  viewBox="0 0 22 12"
+                  aria-hidden="true"
+                >
+                  <path
+                    className="speech-bubble__tail-fill"
+                    d="M0 0 H22 L13.8 9.2 Q11 12 8.2 9.2 Z"
+                  />
+                  <path
+                    className="speech-bubble__tail-stroke"
+                    d="M1 0 L8.2 9.2 Q11 12 13.8 9.2 L21 0"
+                    fill="none"
+                    strokeWidth="1.25"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div
+                  ref={captionScrollRef}
+                  className="speech-bubble__scroll"
+                  onScroll={updateCaptionOverflow}
+                >
+                  <p>{captionText}</p>
+                </div>
+              </div>
+            )}
           </div>
 
           {visionSource !== 'off' && (
