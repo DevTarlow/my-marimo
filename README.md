@@ -22,6 +22,7 @@ A calm, local-first **omni assistant** built for **OpenBMB `MiniCPM-o 5.5`** —
   1. An existing realtime WebSocket gateway (`ws://127.0.0.1:8066/v1/realtime` or hosted API such as ModelBest).
   2. An already-running `llama-omni-server` (`http://127.0.0.1:19095`).
   3. **Managed local runtime:** `llama-omni-server` (`npm run fetch:omni`) plus the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack (**~23.3 GB disk**, **32 GB+ RAM** or **24 GB+ VRAM / unified memory** recommended; runs on 12 GB NVIDIA GPUs with `-ncmoe 35` MoE CPU offloading).
+- **Or a llama.cpp realtime backend** (e.g. LiquidAI `LFM3-Omni-2B`): any `llama serve` (llama.cpp b11960+) exposing `/v1/realtime`, selected with the **llama.cpp realtime (LFM3-Omni)** gateway protocol under **Settings → Backend & Models**. Voice there is turn-based (see Known limits).
 - **OpenSSL** (only needed if you enable optional LAN HTTPS mode for phone access).
 
 ---
@@ -51,7 +52,7 @@ Open `http://127.0.0.1:3456`. You can install it as a standalone PWA window in C
 
 On first load, the 3-step setup wizard checks your hardware and lets you pick:
 
-1. **Realtime Gateway / API:** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side).
+1. **Realtime Gateway / API:** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side). For a llama.cpp server instead of a MiniCPM gateway, switch **Gateway protocol** to **llama.cpp realtime (LFM3-Omni)** in Settings.
 2. **External `llama-omni-server`:** Point directly at `http://127.0.0.1:19095` — My Marimo's Node WebSocket bridge speaks `/backend` natively.
 3. **Managed Local Runtime:** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Backend & Models** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
 
@@ -87,7 +88,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 | `MARIMO_LLAMA_OMNI_BIN` | auto-detected | Override path to `llama-omni-server`. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for `turn_based` reflection extraction. |
 | `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev. |
-| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniConnectSound`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
+| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, gateway protocol (`omniGatewayDialect`: `minicpm` default, or `llama-realtime` for llama.cpp servers such as LFM3-Omni-2B), API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniConnectSound`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 
 ## Data and state
@@ -129,6 +130,7 @@ There is no lint script yet.
 - `llama-omni-server` supports **one active full-duplex session** at a time. Opening a second tab or device shows a busy prompt with **Take over here** (or **Release lock** on the host).
 - Function calling (`omniFcEnabled`) is **off by default** in live voice sessions because local consumer hardware (e.g., 12 GB VRAM / 32 GB Mac) can stutter under continuous audio + FC compute; use a hosted API or high-VRAM server if enabling it.
 - Typed text messages and **Reflect & Save** run via `turn_based` WebSocket mode (TTS off). If a live call holds the single-session lock or the model is offline, **Reflect & Save** falls back to a compact deterministic transcript summary.
+- The llama.cpp realtime dialect (LFM3-Omni-2B) is **turn-based, not full-duplex**: Marimo ends your turn after one silent second, the reply plays, then the mic opens again. Video sessions, live tool calling, and custom reference voices are not supported with this backend, and voice transcripts keep only the assistant's replies (the backend's conversation mode returns no user transcription). Typed chats work fully, but earlier turns are folded into the prompt because the realtime API accepts user messages only.
 - Local `MiniCPM-o 5.5` requires ~23.3 GB disk and substantial RAM/VRAM; lightweight CPU-only machines should connect to a remote gateway or API instead.
 - Web app includes a PWA manifest but no offline service worker.
 - Loopback HTTP (`127.0.0.1:3456`) intentionally has no auth token and rejects non-loopback `Origin` headers; keep `HOST` on `127.0.0.1` and use the opt-in LAN HTTPS toggle for mobile devices.

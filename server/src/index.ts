@@ -475,6 +475,7 @@ app.put('/api/settings', async (req, res) => {
       delete incoming.omniModelDir;
       delete incoming.omniEngineUrl;
       delete incoming.omniGatewayUrl;
+      delete incoming.omniGatewayDialect;
     }
     const saved = await saveSettings(incoming);
     res.json(toPublicSettings(saved));

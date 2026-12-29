@@ -6,6 +6,16 @@ import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { saveChat, type ChatMode, type StoredChatMessage } from './chats.js';
 import { VOICES_DIR, normalizeEndpoint, type AppSettings, type McpConfig } from './config.js';
+import {
+  LlamaRealtimeEventTranslator,
+  LlamaRealtimeUnreachableError,
+  RealtimeUtteranceGate,
+  buildRealtimeSessionUpdate,
+  float32Base64Rms,
+  float32Base64ToPcm16Base64,
+  isLlamaRealtimeDialect,
+  runLlamaRealtimeTextTurn
+} from './llama-realtime.js';
 import type { McpManager } from './mcp.js';
 import { buildOmniSystemPrompt } from './memory.js';
 import { listDueReminders } from './reminders.js';
@@ -152,11 +162,23 @@ export async function checkOmniBackendStatus(
         error: `Endpoint returned HTTP ${resp.status}.`
       };
     }
+    let model = DEFAULT_OMNI_MODEL_ID;
+    if (settings.runtimeMode === 'external-gateway') {
+      try {
+        const data = (await resp.json()) as { data?: Array<{ id?: unknown }> };
+        const id = data.data?.[0]?.id;
+        if (typeof id === 'string' && id) {
+          model = id;
+        }
+      } catch {
+        // Keep the default label when the gateway returns no model list.
+      }
+    }
     return {
       connected: true,
       mode: settings.runtimeMode,
       targetUrl,
-      model: DEFAULT_OMNI_MODEL_ID,
+      model,
       fcEnabled: settings.omniFcEnabled,
       activeSession
     };
@@ -164,7 +186,9 @@ export async function checkOmniBackendStatus(
     const msg =
       err instanceof Error && err.name === 'AbortError'
         ? 'Connection timed out.'
-        : `Could not reach MiniCPM-o 5.5 at ${targetUrl}.`;
+        : isLlamaRealtimeDialect(settings)
+          ? `Could not reach the omni backend at ${targetUrl}.`
+          : `Could not reach MiniCPM-o 5.5 at ${targetUrl}.`;
     return {
       connected: false,
       mode: settings.runtimeMode,
@@ -282,6 +306,7 @@ interface ActiveSessionHandle {
   currentAssistantText: string;
   toolMap: Map<string, UnifiedTool>;
   pendingApprovals: Map<string, PendingToolApproval>;
+  llama?: { translator: LlamaRealtimeEventTranslator; gate: RealtimeUtteranceGate };
   closing: boolean;
   close: (reason: string) => Promise<void>;
 }
@@ -349,10 +374,10 @@ export class OmniBridgeManager {
     } = {}
   ): Promise<string> {
     if (this.active) {
-      throw new OmniBusyError('A live voice or video session is currently using MiniCPM-o 5.5.');
+      throw new OmniBusyError('A live voice or video session is currently using the omni backend.');
     }
     if (this.textTurnBusy) {
-      throw new OmniBusyError('Another text request is already running on MiniCPM-o 5.5.');
+      throw new OmniBusyError('Another text request is already running on the omni backend.');
     }
 
     const settings = await this.deps.loadSettings();
@@ -366,6 +391,32 @@ export class OmniBridgeManager {
         language: settings.omniLanguage
       }));
     const timeoutMs = options.timeoutMs ?? 45_000;
+
+    if (isLlamaRealtimeDialect(settings)) {
+      this.textTurnBusy = true;
+      try {
+        const headers: Record<string, string> = {};
+        if (settings.omniApiKey) {
+          headers.Authorization = `Bearer ${settings.omniApiKey}`;
+        }
+        return await runLlamaRealtimeTextTurn({
+          wsUrl,
+          headers,
+          messages,
+          systemPrompt,
+          timeoutMs,
+          signal: options.signal,
+          onDelta: options.onDelta
+        });
+      } catch (err) {
+        if (err instanceof LlamaRealtimeUnreachableError) {
+          throw new OmniUnreachableError(err.message);
+        }
+        throw err;
+      } finally {
+        this.textTurnBusy = false;
+      }
+    }
 
     this.textTurnBusy = true;
     let backendSessionId = '';
@@ -553,7 +604,8 @@ export class OmniBridgeManager {
     }
 
     const modality: 'audio' | 'omni' = opts.modality;
-    const fcEnabled = settings.omniFcEnabled;
+    // The llama.cpp realtime dialect has no tool-call wiring in Marimo yet.
+    const fcEnabled = settings.omniFcEnabled && !isLlamaRealtimeDialect(settings);
     const activeTools = fcEnabled ? getActiveTools(this.deps.mcpManager, mcpConfig) : [];
     const toolMap = new Map<string, UnifiedTool>(activeTools.map((t) => [t.name, t]));
 
@@ -590,7 +642,7 @@ export class OmniBridgeManager {
 
         if (handle.backendWs) {
           try {
-            if (handle.backendWs.readyState === WebSocket.OPEN) {
+            if (handle.backendWs.readyState === WebSocket.OPEN && !handle.llama) {
               sendJson(handle.backendWs, { type: 'session.close', reason });
             }
             handle.backendWs.close();
@@ -690,6 +742,23 @@ export class OmniBridgeManager {
       }
 
       if (type === 'input.append') {
+        if (handle.llama) {
+          const input = (event.input as Record<string, unknown> | undefined) ?? {};
+          const audioBase64 = typeof input.audio_base64 === 'string' ? input.audio_base64 : '';
+          if (!audioBase64) return;
+          const decision = handle.llama.gate.pushUnit(float32Base64Rms(audioBase64));
+          if (decision.forward) {
+            sendJson(handle.backendWs, {
+              type: 'input_audio_buffer.append',
+              audio: float32Base64ToPcm16Base64(audioBase64)
+            });
+          }
+          if (decision.commit) {
+            sendJson(handle.backendWs, { type: 'input_audio_buffer.commit' });
+            sendJson(handle.backendWs, { type: 'response.create' });
+          }
+          return;
+        }
         sendJson(handle.backendWs, event);
         return;
       }
@@ -726,6 +795,24 @@ export class OmniBridgeManager {
       rawPayload.input_mode === 'omni' || handle.info.modality === 'omni' ? 'omni' : 'audio';
     handle.info.modality = requestedModality;
 
+    if (isLlamaRealtimeDialect(settings)) {
+      if (requestedModality === 'omni') {
+        sendJson(
+          handle.clientWs,
+          makeErrorEvent(
+            'unsupported_modality',
+            'Video sessions are not supported with the llama.cpp realtime (LFM3-Omni) backend yet. Turn the camera off and start again.'
+          )
+        );
+        await handle.close('unsupported_modality');
+        return;
+      }
+      handle.llama = {
+        translator: new LlamaRealtimeEventTranslator(),
+        gate: new RealtimeUtteranceGate()
+      };
+    }
+
     const { due } = await listDueReminders().catch(() => ({ due: [] }));
     const mcpSection = handle.info.fcEnabled
       ? formatMcpRoutingSection(Array.from(handle.toolMap.values()), this.deps.mcpManager.getStatuses(mcpConfig))
@@ -751,14 +838,15 @@ export class OmniBridgeManager {
       }
     }
 
+    const generateAudio =
+      settings.omniUseTts && rawPayload.use_tts !== false && rawPayload.generate_audio !== false;
     const normalizedPayload = buildNormalizedSessionInit({
       rawPayload,
       systemPrompt,
       modality: requestedModality,
       fcEnabled: handle.info.fcEnabled,
       tools: Array.from(handle.toolMap.values()),
-      generateAudio:
-        settings.omniUseTts && rawPayload.use_tts !== false && rawPayload.generate_audio !== false,
+      generateAudio,
       refAudioBase64
     });
 
@@ -772,23 +860,32 @@ export class OmniBridgeManager {
 
     const initTimeout = setTimeout(() => {
       if (!handle.closing && !handle.backendSessionId) {
-        sendJson(handle.clientWs, makeErrorEvent('backend_init_timeout', 'Timed out waiting for MiniCPM-o 5.5 session.created.'));
+        sendJson(
+          handle.clientWs,
+          makeErrorEvent(
+            'backend_init_timeout',
+            handle.llama
+              ? 'Timed out waiting for the llama.cpp realtime session.created.'
+              : 'Timed out waiting for MiniCPM-o 5.5 session.created.'
+          )
+        );
         void handle.close('backend_init_timeout');
       }
     }, BACKEND_INIT_TIMEOUT_MS);
     initTimeout.unref?.();
 
     backendWs.on('open', () => {
+      if (handle.llama) {
+        sendJson(
+          backendWs,
+          buildRealtimeSessionUpdate({ instructions: systemPrompt, useTts: generateAudio })
+        );
+        return;
+      }
       sendJson(backendWs, { type: 'session.init', payload: normalizedPayload });
     });
 
-    backendWs.on('message', (data) => {
-      let event: Record<string, unknown>;
-      try {
-        event = JSON.parse(String(data)) as Record<string, unknown>;
-      } catch {
-        return;
-      }
+    const processBackendEvent = (event: Record<string, unknown>): void => {
       const type = String(event.type ?? '');
 
       if (type === 'session.created' || type === 'initialized') {
@@ -849,6 +946,25 @@ export class OmniBridgeManager {
       }
 
       sendJson(handle.clientWs, event);
+    };
+
+    backendWs.on('message', (data) => {
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(String(data)) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (handle.llama) {
+        if (event.type === 'response.done') {
+          handle.llama.gate.responseDone();
+        }
+        for (const translated of handle.llama.translator.translate(event)) {
+          processBackendEvent(translated);
+        }
+        return;
+      }
+      processBackendEvent(event);
     });
 
     backendWs.on('error', () => {
@@ -858,7 +974,9 @@ export class OmniBridgeManager {
           handle.clientWs,
           makeErrorEvent(
             'backend_unreachable',
-            `Could not reach MiniCPM-o 5.5 backend at ${wsUrl}. Start the engine or check Settings.`
+            handle.llama
+              ? `Could not reach the llama.cpp realtime backend at ${wsUrl}. Start the engine or check Settings.`
+              : `Could not reach MiniCPM-o 5.5 backend at ${wsUrl}. Start the engine or check Settings.`
           )
         );
         void handle.close('backend_unreachable');

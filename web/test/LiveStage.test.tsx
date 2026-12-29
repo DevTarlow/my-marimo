@@ -10,6 +10,7 @@ const baseSettings: PublicAppSettings = {
   runtimeMode: 'external-gateway',
   omniEngineUrl: 'http://127.0.0.1:19095',
   omniGatewayUrl: 'ws://127.0.0.1:8066/v1/realtime',
+  omniGatewayDialect: 'minicpm',
   omniModelDir: '/data/models/MiniCPM-o-5_5',
   omniFcEnabled: false,
   omniVisionEnabled: false,
