@@ -123,6 +123,7 @@ There is no lint script yet.
 
 ## Known limits
 
+- Live voice/video calls stream **1-second (16,000-sample) audio units** paired with on-demand video frames and a **200 ms playback jitter buffer** (matching `llama.cpp-omni`'s TDM cadence), and use a compact voice prompt (~400 tokens) so channel startup stays fast.
 - `llama-omni-server` supports **one active full-duplex session** at a time. Opening a second tab or device shows a busy prompt with **Take over here** (or **Release lock** on the host).
 - Function calling (`omniFcEnabled`) is **off by default** in live voice sessions because local consumer hardware (e.g., 12 GB VRAM / 32 GB Mac) can stutter under continuous audio + FC compute; use a hosted API or high-VRAM server if enabling it.
 - Typed text messages and **Reflect & Save** run via `turn_based` WebSocket mode (TTS off). If a live call holds the single-session lock or the model is offline, **Reflect & Save** falls back to a compact deterministic transcript summary.

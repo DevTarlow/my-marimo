@@ -607,22 +607,74 @@ function formatLanguageDirective(language: 'en' | 'zh' | 'auto' = 'en'): string 
 export async function buildOmniSystemPrompt(
   options: BuildOmniSystemPromptOptions = {}
 ): Promise<string> {
-  const base = await buildSystemPrompt({ mcpSection: options.fcEnabled ? options.mcpSection : undefined });
   const languageBlock = formatLanguageDirective(options.language ?? 'en');
+  const isLiveVoice = options.modality === 'audio' || options.modality === 'omni';
+
+  if (isLiveVoice && !options.fcEnabled) {
+    // Keep live full-duplex system prompts compact (~250-450 tokens instead of 1,700+)
+    // so stream_prefill("Opening channel…") finishes in a few seconds on consumer GPUs.
+    await ensureDataDir();
+    const [memory, voice] = await Promise.all([
+      readMemoryFile('MEMORY.md'),
+      readMemoryFile('VOICE.md')
+    ]);
+    const today = getLocalDateString();
+    const nowTime = getLocalTimeString();
+    const sections = [
+      languageBlock,
+      '',
+      'You are Marimo, a calm, plainspoken personal assistant. Speak naturally in short sentences (1 to 3 sentences by default). No emoji, no markdown, no filler openers. Be honest when unsure or when you cannot see something clearly.',
+      `Current time: ${today} ${nowTime}.`,
+      options.modality === 'omni'
+        ? 'You can hear and see live video frames. Describe only what you actually see or hear, and stop cleanly if interrupted.'
+        : 'You are in a live full-duplex voice call. Stop cleanly if interrupted.',
+      'Tool calling is off during this live call. Answer from context below.'
+    ];
+
+    const memTrim = memory
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- ') && !l.startsWith('- (Empty for now'))
+      .slice(0, 12)
+      .join('\n')
+      .slice(0, 700);
+    if (memTrim) {
+      sections.push('', 'Key facts:', memTrim);
+    }
+
+    if (hasCustomVoiceContent(voice)) {
+      const voiceTrim = voice
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.startsWith('- ') && !l.startsWith('- (Empty for now'))
+        .slice(0, 6)
+        .join('\n')
+        .slice(0, 400);
+      if (voiceTrim) {
+        sections.push('', 'Style:', voiceTrim);
+      }
+    }
+
+    if (Array.isArray(options.dueReminders) && options.dueReminders.length > 0) {
+      sections.push(
+        '',
+        'Due reminders:',
+        ...options.dueReminders.slice(0, 4).map((item) => `- ${item}`)
+      );
+    }
+
+    return sections.join('\n');
+  }
+
+  const base = await buildSystemPrompt({ mcpSection: options.fcEnabled ? options.mcpSection : undefined });
   const extras: string[] = [];
 
-  if (options.modality === 'audio' || options.modality === 'omni') {
+  if (isLiveVoice) {
     extras.push(
       '## Live Voice Mode',
       options.modality === 'omni'
         ? 'You are in a live full-duplex audio and video session. Describe only what you actually see or hear, respond naturally in short spoken sentences, and stop cleanly if interrupted.'
         : 'You are in a live full-duplex voice session. Respond naturally in short spoken sentences and stop cleanly if interrupted.'
-    );
-  }
-
-  if (!options.fcEnabled && (options.modality === 'audio' || options.modality === 'omni')) {
-    extras.push(
-      'Function calling is turned off for this live session. Answer directly using your memory above, and be transparent if the user asks to save a note or run an external tool.'
     );
   }
 

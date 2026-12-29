@@ -72,8 +72,8 @@ sections and voice; leave untouched prose alone.
 - `web/src/components/SettingsModal.tsx`: Backend/Runtime & 10-file downloader, Audio/Video & gated FC toggle, Phone/LAN pairing, Memory/Alerts, MCP, Appearance.
 - `web/src/components/OnboardingModal.tsx`: 3-step first-run wizard (hardware check, backend choice, quick intro).
 - `web/src/components/MemoryDrawer.tsx`: Plain Markdown editor for `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, and daily notes.
-- `web/src/lib/omniAudio.ts`: Clean Web Audio 16 kHz Float32 PCM capture (AEC/NS/AGC) and gapless output playback with instant barge-in flush.
-- `web/src/lib/omniVideo.ts`: Camera (front/rear) and screen-share JPEG frame capture.
+- `web/src/lib/omniAudio.ts`: Clean Web Audio 1-second (16,000-sample) 16 kHz Float32 PCM capture (AEC on, NS/AGC off) and 200 ms jitter-buffered gapless output playback resampled to `AudioContext.sampleRate` (never flushes queued speech on `listen`).
+- `web/src/lib/omniVideo.ts`: On-demand camera (front/rear, first-frame wait, front mirror) and screen-share JPEG frame capture synced to each 1-second audio unit.
 - `web/src/lib/omniClient.ts`: Typed WebSocket client for `/ws/omni`.
 - `web/src/lib/api.ts`: Typed REST client.
 - `web/src/lib/alerts.ts`: Browser notification and Web Audio chime helpers.

@@ -1,8 +1,12 @@
-// Clean Web Audio engine for full-duplex 16 kHz Float32 PCM capture & gapless playback.
+// Clean Web Audio engine for MiniCPM-o 5.5 full-duplex:
+// - Mic captures exact 1-second (16,000-sample) mono Float32 PCM units at 16 kHz.
+// - Speaker uses a 200 ms jitter buffer, resamples to AudioContext.sampleRate,
+//   and never drops queued speech on turn boundaries (`listen`).
 
 const TARGET_SAMPLE_RATE = 16_000;
-const CHUNK_DURATION_MS = 250; // Emit 4 chunks/sec (smooth for duplex TDM + low overhead)
-const CHUNK_SAMPLES = Math.round((TARGET_SAMPLE_RATE * CHUNK_DURATION_MS) / 1000);
+const UNIT_DURATION_MS = 1000;
+const UNIT_SAMPLES = Math.round((TARGET_SAMPLE_RATE * UNIT_DURATION_MS) / 1000);
+const DEFAULT_PLAYBACK_DELAY_MS = 200;
 
 function float32ToBase64(samples: Float32Array): string {
   const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
@@ -34,7 +38,7 @@ function computeRms(samples: Float32Array): number {
   return Math.min(1, Math.sqrt(sum / samples.length) * 3.5);
 }
 
-function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
+export function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || input.length === 0) return input;
   const ratio = fromRate / toRate;
   const outLength = Math.max(1, Math.round(input.length / ratio));
@@ -54,12 +58,15 @@ export class OmniAudioCapture {
   private ctx: AudioContext | null = null;
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
-  private buffer: number[] = [];
+  private sink: GainNode | null = null;
+  private pending: Float32Array = new Float32Array(0);
   private muted = false;
+  private running = false;
 
   constructor(
     private readonly callbacks: {
-      onChunk: (audioBase64: string) => void;
+      /** Called once per completed 1-second 16 kHz mono Float32 PCM unit. */
+      onUnit: (audioBase64: string) => void;
       onLevel?: (rms: number) => void;
     }
   ) {}
@@ -72,50 +79,69 @@ export class OmniAudioCapture {
   }
 
   async start(): Promise<void> {
-    if (this.stream) return;
+    if (this.running) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error(
-        'Microphone access requires HTTPS (on LAN/phone) or localhost.'
-      );
+      throw new Error('Microphone access requires HTTPS (on LAN/phone) or localhost.');
     }
+
+    // Keep echoCancellation on so assistant TTS does not loop back,
+    // but disable noiseSuppression/autoGainControl which can suppress real speech.
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
+        channelCount: 1,
         echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1
-      }
+        noiseSuppression: false,
+        autoGainControl: false
+      },
+      video: false
     });
+
     const Ctx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) throw new Error('Web Audio API is unavailable in this browser.');
+
     const ctx = new Ctx();
     this.ctx = ctx;
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
+
     const source = ctx.createMediaStreamSource(this.stream);
     this.source = source;
 
-    // ScriptProcessorNode provides broad compatibility including mobile Safari & Firefox.
     const processor = ctx.createScriptProcessor(4096, 1, 1);
     this.processor = processor;
     const sink = ctx.createGain();
     sink.gain.value = 0;
+    this.sink = sink;
+
+    this.pending = new Float32Array(0);
+    this.running = true;
 
     processor.onaudioprocess = (event) => {
+      if (!this.running || !this.ctx) return;
       const raw = event.inputBuffer.getChannelData(0);
-      const resampled = resampleLinear(raw, ctx.sampleRate, TARGET_SAMPLE_RATE);
-      const level = this.muted ? 0 : computeRms(resampled);
+      const level = this.muted ? 0 : computeRms(raw);
       this.callbacks.onLevel?.(level);
 
-      for (let i = 0; i < resampled.length; i += 1) {
-        this.buffer.push(this.muted ? 0 : resampled[i]!);
-      }
-      while (this.buffer.length >= CHUNK_SAMPLES) {
-        const slice = new Float32Array(this.buffer.splice(0, CHUNK_SAMPLES));
-        this.callbacks.onChunk(float32ToBase64(slice));
+      const frame = this.muted ? new Float32Array(raw.length) : raw;
+      const merged = new Float32Array(this.pending.length + frame.length);
+      merged.set(this.pending, 0);
+      merged.set(frame, this.pending.length);
+      this.pending = merged;
+
+      const sourceRate = this.ctx.sampleRate;
+      const sourceSamplesPerUnit = Math.round(sourceRate * (UNIT_DURATION_MS / 1000));
+      while (this.pending.length >= sourceSamplesPerUnit) {
+        const oneSecond = this.pending.subarray(0, sourceSamplesPerUnit);
+        this.pending = this.pending.slice(sourceSamplesPerUnit);
+        const resampled = resampleLinear(oneSecond, sourceRate, TARGET_SAMPLE_RATE);
+        const exact =
+          resampled.length === UNIT_SAMPLES
+            ? resampled
+            : resampleLinear(resampled, resampled.length, UNIT_SAMPLES);
+        this.callbacks.onUnit(float32ToBase64(exact));
       }
     };
 
@@ -125,11 +151,17 @@ export class OmniAudioCapture {
   }
 
   stop(): void {
-    this.buffer = [];
-    this.processor?.disconnect();
+    this.running = false;
+    this.pending = new Float32Array(0);
+    if (this.processor) {
+      this.processor.disconnect();
+      this.processor.onaudioprocess = null;
+      this.processor = null;
+    }
     this.source?.disconnect();
-    this.processor = null;
+    this.sink?.disconnect();
     this.source = null;
+    this.sink = null;
     if (this.stream) {
       for (const track of this.stream.getTracks()) track.stop();
       this.stream = null;
@@ -147,12 +179,20 @@ export class OmniAudioPlayer {
   private gainNode: GainNode | null = null;
   private volume = 1;
   private nextStartTime = 0;
+  private playing = false;
   private activeSources = new Set<AudioBufferSourceNode>();
-  private sampleRate = 24_000;
+  private pendingChunks: Array<{ samples: Float32Array; rms: number }> = [];
+  private delayTimer: number | null = null;
   private decayTimer: number | null = null;
+  private playbackDelayMs: number;
 
-  constructor(private readonly onLevel?: (rms: number) => void, initialVolume = 1) {
+  constructor(
+    private readonly onLevel?: (rms: number) => void,
+    initialVolume = 1,
+    playbackDelayMs = DEFAULT_PLAYBACK_DELAY_MS
+  ) {
     this.volume = Math.max(0, Math.min(1, initialVolume));
+    this.playbackDelayMs = playbackDelayMs;
   }
 
   setVolume(vol01: number): void {
@@ -180,7 +220,7 @@ export class OmniAudioPlayer {
   }
 
   private ensureContext(): AudioContext {
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       const Ctx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -195,19 +235,72 @@ export class OmniAudioPlayer {
     return this.ctx;
   }
 
-  enqueueBase64Pcm(audioBase64: string, sampleRate = 24_000): void {
+  enqueueBase64Pcm(audioBase64: string, inputSampleRate = 24_000): void {
     if (!audioBase64) return;
-    this.sampleRate = sampleRate;
-    let samples: Float32Array;
+    let raw: Float32Array;
     try {
-      samples = base64ToFloat32(audioBase64);
+      raw = base64ToFloat32(audioBase64);
     } catch {
       return;
     }
-    if (samples.length === 0) return;
+    if (raw.length === 0) return;
 
     const ctx = this.ensureContext();
-    const buffer = ctx.createBuffer(1, samples.length, this.sampleRate);
+    const resampled = resampleLinear(raw, inputSampleRate, ctx.sampleRate);
+    const rms = computeRms(raw);
+
+    if (this.playing) {
+      this.scheduleChunk(resampled, rms);
+      return;
+    }
+
+    this.pendingChunks.push({ samples: resampled, rms });
+    if (!this.delayTimer) {
+      if (this.playbackDelayMs <= 0) {
+        this.startScheduledPlayback();
+      } else {
+        this.delayTimer = window.setTimeout(() => {
+          this.delayTimer = null;
+          if (this.pendingChunks.length > 0) {
+            this.startScheduledPlayback();
+          }
+        }, this.playbackDelayMs);
+      }
+    }
+  }
+
+  /**
+   * Called on turn boundaries (`listen` / `response.done`).
+   * Flushes any delayed pre-buffer so short replies still play completely,
+   * and NEVER discards already-scheduled audio still draining to the speaker.
+   */
+  endTurn(): void {
+    if (!this.playing && this.pendingChunks.length > 0) {
+      if (this.delayTimer !== null) {
+        window.clearTimeout(this.delayTimer);
+        this.delayTimer = null;
+      }
+      this.startScheduledPlayback();
+    }
+  }
+
+  private startScheduledPlayback(): void {
+    if (this.playing) return;
+    const ctx = this.ensureContext();
+    this.playing = true;
+    if (this.nextStartTime < ctx.currentTime) {
+      this.nextStartTime = ctx.currentTime + 0.015;
+    }
+    const queue = this.pendingChunks;
+    this.pendingChunks = [];
+    for (const chunk of queue) {
+      this.scheduleChunk(chunk.samples, chunk.rms);
+    }
+  }
+
+  private scheduleChunk(samples: Float32Array, rms: number): void {
+    const ctx = this.ensureContext();
+    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
 
     const src = ctx.createBufferSource();
@@ -215,43 +308,59 @@ export class OmniAudioPlayer {
     src.connect(this.gainNode ?? ctx.destination);
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.02, this.nextStartTime);
-    src.start(startAt);
-    this.nextStartTime = startAt + buffer.duration;
+    if (this.nextStartTime < now) {
+      this.nextStartTime = now;
+    }
+    src.start(this.nextStartTime);
+    this.nextStartTime += buffer.duration;
     this.activeSources.add(src);
-    this.onLevel?.(computeRms(samples));
+    this.onLevel?.(rms);
 
     src.onended = () => {
       this.activeSources.delete(src);
       if (this.activeSources.size === 0) {
-        if (this.decayTimer) window.clearTimeout(this.decayTimer);
+        if (this.decayTimer !== null) window.clearTimeout(this.decayTimer);
         this.decayTimer = window.setTimeout(() => {
-          if (this.activeSources.size === 0) this.onLevel?.(0);
-        }, 120);
+          if (this.activeSources.size === 0 && this.pendingChunks.length === 0) {
+            this.playing = false;
+            this.onLevel?.(0);
+          }
+        }, 160);
       }
     };
   }
 
+  /** Hard barge-in / stop: immediately discards queued audio. */
   flush(): void {
+    if (this.delayTimer !== null) {
+      window.clearTimeout(this.delayTimer);
+      this.delayTimer = null;
+    }
     for (const src of this.activeSources) {
       try {
         src.stop();
       } catch {
         // already stopped
       }
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
     }
     this.activeSources.clear();
-    if (this.ctx) {
-      this.nextStartTime = this.ctx.currentTime;
-    } else {
-      this.nextStartTime = 0;
-    }
+    this.pendingChunks = [];
+    this.playing = false;
+    this.nextStartTime = this.ctx ? this.ctx.currentTime : 0;
     this.onLevel?.(0);
   }
 
   destroy(): void {
     this.flush();
-    if (this.decayTimer) window.clearTimeout(this.decayTimer);
+    if (this.decayTimer !== null) {
+      window.clearTimeout(this.decayTimer);
+      this.decayTimer = null;
+    }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

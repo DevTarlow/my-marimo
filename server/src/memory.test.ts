@@ -164,4 +164,11 @@ describe('buildOmniSystemPrompt language directive', () => {
     const auto = await memory.buildOmniSystemPrompt({ modality: 'audio', language: 'auto' });
     assert.match(auto, /^## Language\nMatch the language the user speaks or writes in/);
   });
+
+  it('uses a compact prompt for live voice calls even when SOUL.md is large', async () => {
+    await memory.writeMemoryFile('SOUL.md', 'Very long persona text.\n'.repeat(200));
+    const live = await memory.buildOmniSystemPrompt({ modality: 'omni', fcEnabled: false, language: 'en' });
+    assert.ok(live.length < 1500, `expected compact live prompt, got ${live.length} chars`);
+    assert.match(live, /^## Language\nAlways understand and reply strictly in English/);
+  });
 });

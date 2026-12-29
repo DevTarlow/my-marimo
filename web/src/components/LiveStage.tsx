@@ -203,7 +203,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       return null;
     }
     const videoCap = new OmniVideoCapture();
-    const stream = await videoCap.start(source, { facing: nextFacing, fps: settings.omniVideoFps });
+    const stream = await videoCap.start(source, { facing: nextFacing });
     videoRef.current = videoCap;
     setVisionSource(source);
     setVideoStream(stream);
@@ -252,10 +252,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         setIsThinking(false);
       },
       onListen: () => {
-        player.flush();
+        // Turn boundary: let any already-scheduled TTS finish playing cleanly (do NOT flush!).
+        player.endTurn();
         setIsSpeaking(false);
       },
       onResponseDone: (finalText) => {
+        player.endTurn();
         const cleaned = (finalText || draftAssistantRef.current).trim();
         if (cleaned) {
           setCaptionText(cleaned);
@@ -292,8 +294,11 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       }
 
       const mic = new OmniAudioCapture({
-        onChunk: (audioBase64) => {
-          const frame = videoRef.current?.getLatestFrameBase64() ?? null;
+        onUnit: (audioBase64) => {
+          const frame =
+            activeModalityRef.current === 'omni'
+              ? (videoRef.current?.captureFrame() ?? null)
+              : null;
           client.appendUnit({
             audioBase64,
             videoFrameBase64: frame,
@@ -560,7 +565,13 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
           {visionSource !== 'off' && (
             <div className="vision-pip">
-              <video ref={previewElRef} autoPlay playsInline muted />
+              <video
+                ref={previewElRef}
+                autoPlay
+                playsInline
+                muted
+                style={{ transform: visionSource === 'camera' && facing === 'user' ? 'scaleX(-1)' : 'none' }}
+              />
               <div className="vision-pip__bar">
                 <span>{visionSource === 'screen' ? 'Screen' : facing === 'environment' ? 'Rear cam' : 'Front cam'}</span>
                 {visionSource === 'camera' && (
