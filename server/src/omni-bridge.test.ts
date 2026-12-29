@@ -128,10 +128,16 @@ describe('omni-bridge protocol helpers', () => {
     assert.equal('system_prompt' in out, false);
     assert.equal('instructions' in out, false);
     assert.equal('tools' in out, false);
+    assert.equal('use_tts' in out, false);
     assert.equal('ref_audio_path' in out, false);
-    const sys = out.system as { segments: Array<{ text: string }>; tools: Array<{ name: string }> };
+    const sys = out.system as {
+      segments: Array<{ kind: string; text: string }>;
+      tools: Array<{ type: string; function: { name: string; description: string; parameters: Record<string, unknown> } }>;
+    };
+    assert.equal(sys.segments[0]?.kind, 'text');
     assert.equal(sys.segments[0]?.text, 'Omni system prompt');
-    assert.equal(sys.tools[0]?.name, 'jot_note');
+    assert.equal(sys.tools[0]?.type, 'function');
+    assert.equal(sys.tools[0]?.function.name, 'jot_note');
   });
 
   it('injects server-supplied reference voice WAV for plain duplex and FC modes', () => {
@@ -257,5 +263,146 @@ describe('OmniBridgeManager', () => {
     await new Promise((r) => setTimeout(r, 80));
     c1.terminate();
     assert.equal(bridge.isBusy(), false);
+  });
+
+  it('normalizes fc_duplex spoken deltas and executes response.tool_call.done', async () => {
+    const receivedBackend: Array<Record<string, unknown>> = [];
+    const server = http.createServer((req, res) => {
+      if (req.url?.includes('/sessions/') && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+    });
+    const wss = new WebSocketServer({ server, path: '/backend' });
+    wss.on('connection', (ws) => {
+      ws.on('message', (data) => {
+        const msg = JSON.parse(String(data)) as Record<string, unknown>;
+        receivedBackend.push(msg);
+        if (msg.type === 'session.init') {
+          ws.send(JSON.stringify({ type: 'session.created', session_id: 'fc-sess-1', mode: 'full_duplex' }));
+          ws.send(
+            JSON.stringify({
+              type: 'response.spoken.delta',
+              unit_index: 1,
+              audio: 'AAAA',
+              sample_rate: 24000
+            })
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'response.spoken.delta',
+              unit_index: 1,
+              steps: [{ kind: 'text', text: 'Checking Lichen.' }]
+            })
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'response.spoken.end',
+              unit_index: 1,
+              reason: 'turn_eos',
+              full_text: 'Checking Lichen.'
+            })
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'response.tool_call.done',
+              tool_call_id: 'tc_42',
+              unit_index: 1,
+              call: { name: 'get_my_snapshot', arguments: {} }
+            })
+          );
+        }
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const bPort = (server.address() as { port: number }).port;
+
+    const settings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      runtimeMode: 'external-engine',
+      omniEngineUrl: `http://127.0.0.1:${bPort}`,
+      omniFcEnabled: true
+    };
+    const fakeMcp = {
+      getStatuses: () => [
+        {
+          id: 'lichen-mcp',
+          name: 'lichen-mcp',
+          enabled: true,
+          requireConfirm: false,
+          transport: 'stdio' as const,
+          connected: true,
+          tools: [
+            {
+              name: 'get_my_snapshot',
+              description: 'Snapshot',
+              inputSchema: { type: 'object', properties: {} },
+              enabled: true,
+              requireConfirm: false
+            }
+          ]
+        }
+      ],
+      callTool: async () => 'Lichen OK'
+    } as unknown as McpManager;
+
+    const bridge = new OmniBridgeManager({
+      loadSettings: async () => settings,
+      loadMcpConfig: async () => ({
+        servers: [
+          {
+            id: 'lichen-mcp',
+            name: 'lichen-mcp',
+            enabled: true,
+            requireConfirm: false,
+            transport: 'stdio',
+            enabledTools: {},
+            toolConfirmOverrides: {}
+          }
+        ]
+      }),
+      mcpManager: fakeMcp,
+      getManagedEngineUrl: () => null
+    });
+
+    proxyServer = http.createServer();
+    proxyServer.on('upgrade', (req, socket, head) => {
+      bridge.handleUpgrade(req, socket, head, 'local');
+    });
+    await new Promise<void>((r) => proxyServer?.listen(0, '127.0.0.1', () => r()));
+    const pPort = (proxyServer.address() as { port: number }).port;
+
+    const events: Array<Record<string, unknown>> = [];
+    const client = new WebSocket(`ws://127.0.0.1:${pPort}/ws/omni?mode=audio`);
+    client.on('message', (d) => events.push(JSON.parse(String(d)) as Record<string, unknown>));
+    await new Promise<void>((r) => client.once('open', () => r()));
+    client.send(JSON.stringify({ type: 'session.init', payload: { input_mode: 'audio', use_tts: true } }));
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Verify tool_call.done executed and returned tool_result to backend
+    assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'audio' && e.audio === 'AAAA'));
+    assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'text' && e.text === 'Checking Lichen.'));
+    assert.ok(events.some((e) => e.type === 'response.done' && e.text === 'Checking Lichen.'));
+    assert.ok(events.some((e) => e.type === 'marimo.tool_result' && e.tool_call_id === 'tc_42' && e.status === 'completed'));
+    const sentResult = receivedBackend.find(
+      (m) =>
+        m.type === 'input.append' &&
+        (m.input as Record<string, unknown>)?.type === 'tool_result' &&
+        (m.input as Record<string, unknown>)?.tool_call_id === 'tc_42'
+    );
+    assert.ok(sentResult);
+
+    client.close();
+    await new Promise((r) => setTimeout(r, 80));
+    client.terminate();
+    for (const c of wss.clients) c.terminate();
+    server.closeAllConnections?.();
+    await new Promise<void>((r) => wss.close(() => r()));
+    await new Promise<void>((r) => server.close(() => r()));
   });
 });

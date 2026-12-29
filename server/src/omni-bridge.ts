@@ -29,6 +29,7 @@ const FC_FORBIDDEN_LEGACY_KEYS = new Set([
   'system_prompt',
   'instructions',
   'tools',
+  'use_tts',
   ...VOICE_KEYS
 ]);
 const FC_UPSTREAM_TYPES = new Set([
@@ -216,13 +217,8 @@ export function buildNormalizedSessionInit(options: {
     }
     const openAiTools = options.tools && options.tools.length > 0 ? toOpenAiTools(options.tools) : [];
     base.system = {
-      segments: [{ type: 'text', text: options.systemPrompt }],
-      tools: openAiTools.map((t) => ({
-        type: 'function',
-        name: t.function.name,
-        description: t.function.description,
-        parameters: t.function.parameters
-      }))
+      segments: [{ kind: 'text', text: options.systemPrompt }],
+      tools: openAiTools
     };
   } else {
     base.fc_duplex = false;
@@ -805,6 +801,69 @@ export class OmniBridgeManager {
         return;
       }
 
+      if (type === 'response.spoken.delta') {
+        const unitIndex = typeof event.unit_index === 'number' ? event.unit_index : undefined;
+        if (typeof event.audio === 'string' && event.audio) {
+          sendJson(handle.clientWs, {
+            type: 'response.output.delta',
+            kind: 'audio',
+            audio: event.audio,
+            sample_rate: typeof event.sample_rate === 'number' ? event.sample_rate : 24_000,
+            ...(unitIndex !== undefined ? { unit_index: unitIndex } : {})
+          });
+        }
+        if (Array.isArray(event.steps)) {
+          for (const rawStep of event.steps) {
+            if (!rawStep || typeof rawStep !== 'object') continue;
+            const step = rawStep as Record<string, unknown>;
+            if (step.kind === 'text' && typeof step.text === 'string' && step.text) {
+              const respId = 'fc-active';
+              if (handle.currentResponseId && handle.currentResponseId !== respId) {
+                flushAssistantDraft(handle);
+              }
+              handle.currentResponseId = respId;
+              handle.currentAssistantText += step.text;
+              sendJson(handle.clientWs, {
+                type: 'response.output.delta',
+                kind: 'text',
+                text: step.text,
+                ...(unitIndex !== undefined ? { unit_index: unitIndex } : {})
+              });
+            }
+          }
+        }
+        return;
+      }
+
+      if (type === 'response.spoken.end') {
+        const reason = typeof event.reason === 'string' ? event.reason : '';
+        const unitIndex = typeof event.unit_index === 'number' ? event.unit_index : undefined;
+        if (reason === 'listen') {
+          sendJson(handle.clientWs, {
+            type: 'response.output.delta',
+            kind: 'listen',
+            ...(unitIndex !== undefined ? { unit_index: unitIndex } : {})
+          });
+          return;
+        }
+        if (reason === 'turn_eos') {
+          const finalText =
+            handle.currentAssistantText.trim() ||
+            (typeof event.full_text === 'string' ? event.full_text.trim() : '');
+          if (finalText) {
+            handle.currentAssistantText = finalText;
+          }
+          flushAssistantDraft(handle);
+          void persistSessionTranscript(handle);
+          sendJson(handle.clientWs, {
+            type: 'response.done',
+            text: finalText,
+            ...(unitIndex !== undefined ? { unit_index: unitIndex } : {})
+          });
+        }
+        return;
+      }
+
       if (type === 'response.output.delta') {
         const delta = (event.delta as Record<string, unknown> | undefined) ?? event;
         const kind = String(delta.kind ?? event.kind ?? '');
@@ -877,8 +936,32 @@ export class OmniBridgeManager {
     handle: ActiveSessionHandle,
     event: Record<string, unknown>
   ): Promise<void> {
-    const call = (event.tool_call as Record<string, unknown> | undefined) ?? event;
-    const toolCallId = String(call.id ?? call.tool_call_id ?? `call-${crypto.randomUUID().slice(0, 8)}`);
+    const call =
+      (event.call && typeof event.call === 'object' ? (event.call as Record<string, unknown>) : undefined) ??
+      (event.tool_call && typeof event.tool_call === 'object'
+        ? (event.tool_call as Record<string, unknown>)
+        : undefined) ??
+      event;
+    const toolCallId = String(
+      event.tool_call_id ?? call.id ?? call.tool_call_id ?? `call-${crypto.randomUUID().slice(0, 8)}`
+    );
+    if (typeof event.error === 'string' && event.error.trim() && !call.name) {
+      const errText = `Tool call parse error: ${event.error.trim()}`;
+      sendJson(handle.clientWs, {
+        type: 'marimo.tool_result',
+        tool_call_id: toolCallId,
+        tool_name: 'unknown',
+        status: 'error',
+        result: errText
+      });
+      if (handle.backendWs?.readyState === WebSocket.OPEN) {
+        sendJson(handle.backendWs, {
+          type: 'input.append',
+          input: { type: 'tool_result', tool_call_id: toolCallId, content: errText }
+        });
+      }
+      return;
+    }
     const toolName = String(call.name ?? '');
     let args: Record<string, unknown> = {};
     if (call.arguments && typeof call.arguments === 'object') {
@@ -960,7 +1043,7 @@ export class OmniBridgeManager {
 
 function isToolCallEvent(event: Record<string, unknown>): boolean {
   const type = String(event.type ?? '');
-  return type === 'response.tool_call' || type === 'tool_call';
+  return type === 'response.tool_call.done' || type === 'response.tool_call' || type === 'tool_call';
 }
 
 function flushAssistantDraft(handle: ActiveSessionHandle): void {
