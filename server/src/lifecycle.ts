@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 
-export const LLAMA_PID_FILE = path.join(DATA_DIR, 'llama-server.pid');
+export const LLAMA_PID_FILE = path.join(DATA_DIR, 'llama-omni-server.pid');
 
 export interface PidFilePayload {
   pid: number;
@@ -30,7 +30,8 @@ async function processLooksLikeLlamaServer(pid: number): Promise<boolean> {
   if (process.platform === 'linux') {
     try {
       const cmdline = await fs.readFile(`/proc/${pid}/cmdline`, 'utf8');
-      return cmdline.toLowerCase().includes('llama-server');
+      const lower = cmdline.toLowerCase();
+      return lower.includes('llama-omni-server') || lower.includes('llama-server');
     } catch {
       return false;
     }

@@ -1,12 +1,13 @@
 # AGENTS.md, My Marimo
 
-My Marimo (`my-marimo`, MiniCPM Edition) v0.4 is a local-first desktop companion: a React 19 + Vite 8 SPA in `web/` talking to an Express 5 + TypeScript server in `server/` over `/api`, with SSE streaming for chat. The entry point is `server/src/index.ts` (`npm run dev` starts it and Vite together). It expects an OpenAI-compatible model server, defaults to `MiniCPM5-2B` at `http://127.0.0.1:8080/v1`, and keeps all state as plain Markdown and JSON in `data/`. There is no cloud dependency and no auth token; everything is meant to run on loopback, and the API rejects non-loopback/non-Tauri `Origin` headers.
+My Marimo (`my-marimo`, MiniCPM-o 5.5 Edition) v0.5 is a local-first omni assistant: a React 19 + Vite 8 SPA (+ PWA) in `web/` talking to an Express 5 + TypeScript + `ws` server in `server/` over `/api` and `/ws/omni` on one origin. It targets OpenBMB `MiniCPM-o 5.5` (`llama-omni-server` directly, an external `ws(s)://.../v1/realtime` gateway, or a hosted API) with zero Python dependency, and keeps all state as plain Markdown and JSON in `data/`. Loopback (`127.0.0.1:3456`) is the default with no auth token and strict `Origin` filtering; opt-in LAN HTTPS (`:9530`) adds self-signed TLS, single-use 6-digit PIN pairing, and revocable SHA-256-hashed device tokens.
 
 ## Hard rules
 
-1. Never commit `data/` runtime files (only `data/mcp.example.json` is tracked), `.env*`, credentials, or real MCP config that contains absolute paths or tokens. The `.gitignore` covers these; do not force-add.
-2. Do not edit or commit generated output: `node_modules/`, `server/dist/`, `web/dist/`, `src-tauri/target/`, or `src-tauri/gen/`.
-3. Deleting `data/` is destructive. It removes notes, pinned memory, reminders, settings, and MCP setup; only starter Markdown and default JSON regenerate. Do not do it without asking.
+1. Never commit `data/` runtime files (only `data/mcp.example.json` is tracked), `.env*`, credentials, LAN certificates, paired device lists, or real MCP configs with tokens. The `.gitignore` covers these; do not force-add.
+2. Do not edit or commit generated output: `node_modules/`, `server/dist/`, `web/dist/`.
+3. Deleting `data/` is destructive. It removes notes, pinned memory, reminders, chats, models, settings, certs, paired devices, and MCP setup; only starter Markdown and default JSON regenerate. Do not do it without asking.
+4. Do not copy code verbatim from `OpenBMB/MiniCPM-o-Demo` (it has no root `LICENSE` file; My Marimo is MIT).
 
 ## Commands
 
@@ -17,13 +18,10 @@ npm run typecheck
 npm test
 npm run build
 npm run start
-npm run fetch:llama
-npm run training -- --help
-npm run tauri:dev
-npm run tauri:build
+npm run fetch:omni
 ```
 
-There is no lint script yet. `npm run start` runs the compiled API only (`node server/dist/index.js`) and does not serve the web build. Desktop checks also run `(cd src-tauri && cargo check)` and `npx tauri build --debug`.
+There is no lint script yet. `npm run start` serves `web/dist/`, `/api/*`, and `/ws/omni` from `http://127.0.0.1:3456` when `web/` has been built.
 
 ## Development flow
 
@@ -53,35 +51,33 @@ sections and voice; leave untouched prose alone.
 
 ## Layout
 
-- `server/src/index.ts`: Express app, API routes, SSE chat endpoint.
-- `server/src/origin.ts`: CORS origin allowlist for loopback and Tauri webview origins.
-- `server/src/llm.ts`: chat turn loop, sampling presets, CJK-aware context budget trimming with leading-assistant guard, post-`</think>` cleanup, per-request `llama-server` LoRA routing, `/api/warmup`, tool calls, confirmations.
-- `server/src/runtime.ts`: optional managed `llama-server` lifecycle, binary/backend discovery (Metal/CUDA/Vulkan/CPU, including bundled `MARIMO_BUNDLED_BIN_DIR`), official `llama.cpp` release installer, env check, atomic resumable GGUF downloads (`.part` + HTTP `Range`), local model registration, and `.gguf` adapter upload/manifest management.
-- `server/src/lifecycle.ts`: parent-PID watchdog (`MARIMO_PARENT_PID`), PID file helpers, and stale `llama-server` orphan cleanup.
-- `server/src/reflection.ts`: conversation reflection, `MEMORY.md` / `VOICE.md` extraction, apply/undo snapshots.
-- `server/src/training.ts`: opt-in SFT/DPO JSONL capture, token scrubbing, dataset style lint/validation, OpenBMB-compatible dataset export, and `data/adapters/*.gguf` discovery.
-- `server/src/training-workbench.ts`: human-in-the-loop CLI (`generate`, `import-chats`, `review`, `validate`, `stats`) for staging and approving SFT/DPO training data in `data/training/`.
-- `server/src/chats.ts`: persistent local conversation threads (`data/chats/*.json`) and ranked chat search.
-- `server/src/tools.ts`: built-in memory, skill, and reminder tools, MCP tool exposure.
+- `server/src/index.ts`: Express 5 app, REST routes, static SPA serving (`web/dist`), HTTP loopback + optional LAN HTTPS server startup, `/ws/omni` upgrade routing, and LAN auth/admin guards.
+- `server/src/omni-bridge.ts`: Native MIT Node/TS WebSocket bridge replacing Python `gateway.py` + `worker.py`; single-session lock with takeover, `SOUL`/`MEMORY`/`VOICE`/due-reminders injection, `fc_duplex` legacy-key stripping, gated tool confirmation relay, transcript persistence, and `turn_based` text runner.
+- `server/src/runtime.ts`: Managed `llama-omni-server` lifecycle, 10-file `openbmb/MiniCPM-o-5_5-gguf` manifest, sequential atomic resumable `.part` downloads, hardware probe & `-ncmoe` auto-tuning, binary discovery, and automatic `/v1/stream/omni_init` handshake.
+- `server/src/lan.ts`: Self-signed TLS certificate generation (`openssl`) into `data/certs/`, 6-digit single-use pairing PIN, SHA-256-hashed device token storage in `data/lan-devices.json`, and cookie/bearer verification.
+- `server/src/origin.ts`: CORS origin allowlist for loopback and explicitly configured LAN HTTPS origins.
+- `server/src/lifecycle.ts`: PID file helpers and stale `llama-omni-server` orphan cleanup.
+- `server/src/reflection.ts`: Conversation reflection via `turn_based` WS runner with deterministic transcript-summary fallback when busy or offline.
+- `server/src/chats.ts`: Persistent conversation threads (`data/chats/*.json`) with `mode` (`voice`/`omni`/`text`) and ranked search.
+- `server/src/tools.ts`: Built-in memory, skill, and reminder tools plus MCP tool exposure.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
 - `server/src/reminders.ts`: `@YYYY-MM-DD HH:MM` due reminder checks, state deduplication, snooze, and grounded greeting.
 - `server/src/mcp.ts`: MCP client manager for stdio and Streamable HTTP.
-- `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, system prompt.
-- `server/src/config.ts`: settings and MCP config types, defaults, sanitizers.
-- `web/src/App.tsx`: SPA shell, state, SSE event handling, due-reminder polling.
-- `web/src/components/`: chat, settings (including managed runtime & adapter upload controls), 3-step onboarding wizard (`OnboardingModal.tsx`), memory drawer, file drop, interactive orb, floating mini-jar view.
-- `web/src/lib/api.ts`: typed API client and SSE parser.
-- `web/src/lib/alerts.ts`: browser notification and Web Audio chime helpers.
-- `src-tauri/src/lib.rs`: Tauri v2 tray icon/due-badge polling, close-to-tray, always-on-top & Mini Jar window toggles, global shortcut registration (`desktop.json`), and window creation with `window.__MARIMO_API_URL__`.
-- `src-tauri/src/server.rs`: Managed `server/` lifecycle (port resolution, external server reuse, `/api/health` readiness wait, `MARIMO_PARENT_PID` injection, Linux `PR_SET_PDEATHSIG`, clean termination).
-- `src-tauri/src/main.rs`: Linux WebKitGTK DMA-BUF workaround and desktop entrypoint.
-- `src-tauri/tauri.conf.json`: Tauri v2 window, Vite dev/dist wiring, and CSP settings.
-- `src-tauri/Cargo.toml`: Rust dependencies for the Tauri v2 desktop shell.
-- `skills.example/`: tracked starter `SKILL.md` templates.
-- `docs/FINETUNE.md`: `MiniCPM5-2B` LoRA fine-tuning and GGUF adapter conversion guide.
-- `docs/training-prompts.example.json`: starter prompt bank for the semi-automated `npm run training` workbench.
-- `scripts/fetch-llama-server.mjs`: cross-platform build-time/dev fetcher for official `ggml-org/llama.cpp` `llama-server` release binaries (`src-tauri/resources/llama-bin/` or `data/bin/`).
-- `scripts/train_lora.py`: `openbmb/MiniCPM5-2B` SFT → DPO LoRA trainer and GGUF adapter exporter.
-- `data/`: local runtime state (gitignored except `mcp.example.json`).
-- `web/public/`: PWA manifest and icons.
-- `package.json`: workspace scripts for `server` and `web`.
+- `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, `buildSystemPrompt`, `buildOmniSystemPrompt`, and `getAssistantStats` (with `getCompanionStats` alias).
+- `server/src/config.ts`: Omni-first settings and MCP config types, defaults, sanitizers, and `toPublicSettings` key masking.
+- `web/src/App.tsx`: Thin SPA shell wiring `LiveStage`, `PairingScreen`, `MemoryDrawer`, `SettingsModal`, `OnboardingModal`, due-reminder polling, and Light/Dark Moss themes.
+- `web/src/components/LiveStage.tsx`: Original adaptive pond stage with living `MarimoOrb`, camera/screen pip, fading live captions, floating bottom dock, slide-over Sessions drawer, inline composer/transcript sheet, tool confirmation card, and Help modal.
+- `web/src/components/MarimoOrb.tsx`: Audio-reactive living moss-ball presence (`marimo-logo.png` + organic ripples & breathing animations).
+- `web/src/components/PairingScreen.tsx`: Mobile-friendly 6-digit PIN pairing gate for LAN HTTPS clients.
+- `web/src/components/SettingsModal.tsx`: Backend/Runtime & 10-file downloader, Audio/Video & gated FC toggle, Phone/LAN pairing, Memory/Alerts, MCP, Appearance.
+- `web/src/components/OnboardingModal.tsx`: 3-step first-run wizard (hardware check, backend choice, quick intro).
+- `web/src/components/MemoryDrawer.tsx`: Plain Markdown editor for `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, and daily notes.
+- `web/src/lib/omniAudio.ts`: Clean Web Audio 16 kHz Float32 PCM capture (AEC/NS/AGC) and gapless output playback with instant barge-in flush.
+- `web/src/lib/omniVideo.ts`: Camera (front/rear) and screen-share JPEG frame capture.
+- `web/src/lib/omniClient.ts`: Typed WebSocket client for `/ws/omni`.
+- `web/src/lib/api.ts`: Typed REST client.
+- `web/src/lib/alerts.ts`: Browser notification and Web Audio chime helpers.
+- `web/src/index.css`: Original Light Moss & Dark Moss adaptive pond stylesheet with `100dvh` safe-area mobile support and `prefers-reduced-motion`.
+- `scripts/setup-llama-omni.mjs`: Cross-platform `npm run fetch:omni` builder/detector for `tc-mb/llama.cpp-omni`.
+- `skills.example/`: Tracked starter `SKILL.md` templates.
+- `data/`: Local runtime state (gitignored except `mcp.example.json`).

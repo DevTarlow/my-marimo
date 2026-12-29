@@ -122,114 +122,15 @@ export async function previewReminderSound(
   }
 }
 
-export function isTauriRuntime(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.__TAURI_INTERNALS__?.invoke === 'function'
-  );
-}
-
-export async function listenTauriEvent(
-  eventName: string,
-  handler: (payload: unknown) => void
-): Promise<() => void> {
-  if (typeof window === 'undefined') {
-    return () => {};
-  }
-  const internals = window.__TAURI_INTERNALS__;
-  if (
-    typeof internals?.invoke !== 'function' ||
-    typeof internals.transformCallback !== 'function'
-  ) {
-    return () => {};
-  }
-
-  const invoke = internals.invoke.bind(internals);
-  const handlerId = internals.transformCallback((event) => {
-    const payload =
-      event && typeof event === 'object' && 'payload' in event
-        ? (event as { payload: unknown }).payload
-        : event;
-    handler(payload);
-  });
-
-  try {
-    const eventId = (await invoke('plugin:event|listen', {
-      event: eventName,
-      target: { kind: 'Any' },
-      handler: handlerId
-    })) as number;
-    return () => {
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__?.unregisterListener?.(eventName, eventId);
-      void Promise.resolve(
-        invoke('plugin:event|unlisten', {
-          event: eventName,
-          eventId
-        })
-      ).catch(() => {});
-    };
-  } catch {
-    internals.unregisterCallback?.(handlerId);
-    return () => {};
-  }
-}
-
-async function invokeTauriCommand(cmd: string, args?: Record<string, unknown>): Promise<void> {
-  if (!isTauriRuntime()) return;
-  try {
-    await window.__TAURI_INTERNALS__?.invoke?.(cmd, args);
-  } catch {
-    // ignore desktop IPC failures
-  }
-}
-
-export function focusDesktopWindow(): void {
-  if (typeof window !== 'undefined') {
-    window.focus();
-  }
-  void invokeTauriCommand('focus_main_window');
-}
-
-export function syncTrayDueCount(count: number): void {
-  void invokeTauriCommand('set_tray_due_count', { count });
-}
-
-export function setDesktopAlwaysOnTop(enabled: boolean): void {
-  void invokeTauriCommand('set_always_on_top', { enabled });
-}
-
-export function setDesktopMiniJarMode(enabled: boolean, restoreAlwaysOnTop: boolean): void {
-  void invokeTauriCommand('set_mini_jar_mode', {
-    enabled,
-    restoreAlwaysOnTop
-  });
-}
-
-export function showDueNotifications(
-  items: ScheduledReminder[],
-  onSelect?: () => void
-): void {
+export function showBrowserReminderNotification(reminder: ScheduledReminder): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted' || items.length === 0) return;
-
-  const title =
-    items.length === 1 ? `Reminder due: ${items[0].task}` : `${items.length} reminders due`;
-  const body =
-    items.length === 1
-      ? `Scheduled for ${items[0].dueLabel}`
-      : items.map((i) => `${i.task} (${i.dueLabel})`).join('\n');
-
+  if (Notification.permission !== 'granted') return;
   try {
-    const notification = new Notification(title, {
-      body,
-      tag: 'marimo-due-reminder'
+    new Notification('My Marimo reminder', {
+      body: `${reminder.task} (${reminder.dueLabel})`,
+      icon: '/marimo-logo.png'
     });
-    notification.onclick = () => {
-      focusDesktopWindow();
-      onSelect?.();
-      notification.close();
-    };
   } catch {
-    // ignore browser notification failures
+    // ignore notification API errors
   }
 }

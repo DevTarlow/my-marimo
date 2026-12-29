@@ -2,8 +2,6 @@ node_modules/
 dist/
 server/dist/
 web/dist/
-src-tauri/target/
-src-tauri/gen/
 .DS_Store
 *.log
 *.tmp
@@ -13,7 +11,3 @@ src-tauri/gen/
 # Runtime local data (preserve example templates)
 data/*
 !data/mcp.example.json
-
-# Prebuilt llama-server binaries staged for Tauri bundling
-src-tauri/resources/llama-bin/*
-!src-tauri/resources/llama-bin/.gitkeep

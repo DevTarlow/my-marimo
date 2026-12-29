@@ -1,0 +1,79 @@
+import React, { useState } from 'react';
+import { Lock } from 'lucide-react';
+import { verifyLanPin } from '../lib/api';
+
+interface PairingScreenProps {
+  onPaired: () => void;
+}
+
+export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired }) => {
+  const [pin, setPin] = useState('');
+  const [deviceName, setDeviceName] = useState('Phone');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      await verifyLanPin(pin.trim(), deviceName.trim() || 'Phone');
+      onPaired();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not pair this device.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="pond-shell pairing-shell">
+      <div className="pond-caustics" aria-hidden="true" />
+      <form className="pairing-card" onSubmit={handleSubmit}>
+        <div className="pairing-mark">
+          <img src="/marimo-logo.png" alt="My Marimo" />
+        </div>
+        <h1>Pair with My Marimo</h1>
+        <p className="muted-text">
+          Enter the 6-digit PIN shown under <strong>Settings → Phone / LAN Access</strong> on your host computer.
+        </p>
+
+        <label className="field-label" htmlFor="pair-pin">
+          <Lock size={14} /> Pairing PIN
+        </label>
+        <input
+          id="pair-pin"
+          className="text-input pin-input"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          placeholder="000000"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          autoFocus
+        />
+
+        <label className="field-label" htmlFor="pair-name">
+          Device name
+        </label>
+        <input
+          id="pair-name"
+          className="text-input"
+          placeholder="Phone, tablet..."
+          value={deviceName}
+          onChange={(e) => setDeviceName(e.target.value)}
+        />
+
+        {error && <p className="form-error">{error}</p>}
+
+        <button
+          type="submit"
+          className="btn-primary pairing-submit"
+          disabled={submitting || pin.length < 6}
+        >
+          {submitting ? 'Pairing…' : 'Connect device'}
+        </button>
+      </form>
+    </div>
+  );
+};

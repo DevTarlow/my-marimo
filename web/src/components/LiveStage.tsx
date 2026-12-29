@@ -1,0 +1,850 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  BookOpen,
+  Camera,
+  Captions,
+  HelpCircle,
+  History,
+  MessageSquare,
+  Mic,
+  MicOff,
+  MonitorUp,
+  Moon,
+  Phone,
+  PhoneOff,
+  Plus,
+  RefreshCw,
+  Send,
+  Settings,
+  Sparkles,
+  Sun,
+  SwitchCamera,
+  Trash2,
+  X
+} from 'lucide-react';
+import {
+  deleteChat,
+  forceCloseOmniSession,
+  getChat,
+  listChats,
+  reflectChat,
+  searchChats,
+  sendTextChat,
+  type ChatThreadSummary,
+  type OmniStatus,
+  type PublicAppSettings,
+  type ReflectionOutcome,
+  type ScheduledReminder,
+  type StoredChatMessage
+} from '../lib/api';
+import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
+import { OmniRealtimeClient, type ToolConfirmRequest } from '../lib/omniClient';
+import { OmniVideoCapture, type CameraFacing, type VisionSource } from '../lib/omniVideo';
+import { MarimoOrb, type MarimoOrbState } from './MarimoOrb';
+
+interface LiveStageProps {
+  settings: PublicAppSettings;
+  omniStatus: OmniStatus | null;
+  dueReminders: ScheduledReminder[];
+  isLanClient: boolean;
+  onToggleTheme: () => void;
+  onOpenMemory: (path?: string) => void;
+  onOpenSettings: () => void;
+  onRefreshStatus: () => void;
+  onLiveActiveChange: (active: boolean) => void;
+  onReflectionDone: (outcome: ReflectionOutcome) => void;
+}
+
+export const LiveStage: React.FC<LiveStageProps> = ({
+  settings,
+  omniStatus,
+  dueReminders,
+  isLanClient,
+  onToggleTheme,
+  onOpenMemory,
+  onOpenSettings,
+  onRefreshStatus,
+  onLiveActiveChange,
+  onReflectionDone
+}) => {
+  const [liveState, setLiveState] = useState<'idle' | 'connecting' | 'active'>('idle');
+  const [muted, setMuted] = useState(false);
+  const [visionSource, setVisionSource] = useState<VisionSource>('off');
+  const [facing, setFacing] = useState<CameraFacing>('user');
+  const [visionMenuOpen, setVisionMenuOpen] = useState(false);
+  const [showCaptions, setShowCaptions] = useState(true);
+  const [captionText, setCaptionText] = useState('');
+  const [inputLevel, setInputLevel] = useState(0);
+  const [outputLevel, setOutputLevel] = useState(0);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const [busyConflict, setBusyConflict] = useState(false);
+  const [toolConfirm, setToolConfirm] = useState<ToolConfirmRequest | null>(null);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [sendingText, setSendingText] = useState(false);
+
+  const [activeChatId, setActiveChatId] = useState<string | undefined>(undefined);
+  const [messages, setMessages] = useState<StoredChatMessage[]>([]);
+  const [sessions, setSessions] = useState<ChatThreadSummary[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [reflecting, setReflecting] = useState(false);
+
+  const clientRef = useRef<OmniRealtimeClient | null>(null);
+  const micRef = useRef<OmniAudioCapture | null>(null);
+  const playerRef = useRef<OmniAudioPlayer | null>(null);
+  const videoRef = useRef<OmniVideoCapture | null>(null);
+  const previewElRef = useRef<HTMLVideoElement | null>(null);
+  const activeModalityRef = useRef<'audio' | 'omni'>('audio');
+  const draftAssistantRef = useRef('');
+
+  const refreshSessions = async (query = searchQuery) => {
+    try {
+      if (query.trim()) {
+        const res = await searchChats(query.trim());
+        const unique = new Map<string, ChatThreadSummary>();
+        for (const m of res.matches) {
+          if (!unique.has(m.chatId)) {
+            unique.set(m.chatId, {
+              id: m.chatId,
+              title: m.title,
+              createdAt: m.updatedAt,
+              updatedAt: m.updatedAt,
+              messageCount: 1,
+              preview: m.snippet
+            });
+          }
+        }
+        setSessions(Array.from(unique.values()));
+      } else {
+        const res = await listChats();
+        setSessions(res.chats);
+      }
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    void refreshSessions('');
+    return () => {
+      stopAllMedia();
+      clientRef.current?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    onLiveActiveChange(liveState === 'active' || liveState === 'connecting');
+  }, [liveState, onLiveActiveChange]);
+
+  const stopAllMedia = () => {
+    micRef.current?.stop();
+    micRef.current = null;
+    videoRef.current?.stop();
+    videoRef.current = null;
+    playerRef.current?.destroy();
+    playerRef.current = null;
+    if (previewElRef.current) {
+      previewElRef.current.srcObject = null;
+    }
+    setInputLevel(0);
+    setOutputLevel(0);
+    setIsSpeaking(false);
+    setIsThinking(false);
+  };
+
+  const endCall = (reason = 'client_closed') => {
+    clientRef.current?.close(reason);
+    clientRef.current = null;
+    stopAllMedia();
+    setLiveState('idle');
+    setVisionSource('off');
+    setToolConfirm(null);
+    draftAssistantRef.current = '';
+    void refreshSessions();
+    onRefreshStatus();
+  };
+
+  const startCall = async (options: { takeover?: boolean; forceVision?: VisionSource } = {}) => {
+    setStatusError('');
+    setBusyConflict(false);
+    setLiveState('connecting');
+    setCaptionText('');
+    draftAssistantRef.current = '';
+
+    const desiredVision: VisionSource =
+      options.forceVision ?? (settings.omniVisionEnabled ? 'camera' : visionSource);
+    const modality: 'audio' | 'omni' = desiredVision === 'off' ? 'audio' : 'omni';
+    activeModalityRef.current = modality;
+
+    const player = new OmniAudioPlayer((rms) => {
+      setOutputLevel(rms);
+      setIsSpeaking(rms > 0.04);
+    });
+    playerRef.current = player;
+
+    const client = new OmniRealtimeClient({
+      onSessionCreated: ({ chatId }) => {
+        if (chatId) setActiveChatId(chatId);
+        setLiveState('active');
+        setIsThinking(false);
+      },
+      onTextDelta: (text) => {
+        draftAssistantRef.current += text;
+        setCaptionText(draftAssistantRef.current);
+        setIsThinking(false);
+      },
+      onAudioDelta: (audioB64) => {
+        player.enqueueBase64Pcm(audioB64, 24_000);
+        setIsThinking(false);
+      },
+      onListen: () => {
+        player.flush();
+        setIsSpeaking(false);
+      },
+      onResponseDone: (finalText) => {
+        const cleaned = (finalText || draftAssistantRef.current).trim();
+        if (cleaned) {
+          setCaptionText(cleaned);
+          setMessages((prev) => [
+            ...prev,
+            { id: `a-${Date.now()}`, role: 'assistant', content: cleaned }
+          ]);
+        }
+        draftAssistantRef.current = '';
+      },
+      onToolConfirmRequest: (req) => setToolConfirm(req),
+      onError: (code, msg) => {
+        if (code === 'session_busy') {
+          setBusyConflict(true);
+        } else {
+          setStatusError(msg);
+        }
+        stopAllMedia();
+        setLiveState('idle');
+      },
+      onClosed: (_reason, chatId) => {
+        stopAllMedia();
+        setLiveState('idle');
+        if (chatId) setActiveChatId(chatId);
+        void refreshSessions();
+        onRefreshStatus();
+      }
+    });
+    clientRef.current = client;
+
+    try {
+      if (desiredVision !== 'off') {
+        const videoCap = new OmniVideoCapture();
+        const stream = await videoCap.start(desiredVision, { facing, fps: settings.omniVideoFps });
+        videoRef.current = videoCap;
+        setVisionSource(desiredVision);
+        if (previewElRef.current && stream) {
+          previewElRef.current.srcObject = stream;
+        }
+      }
+
+      const mic = new OmniAudioCapture({
+        onChunk: (audioBase64) => {
+          const frame = videoRef.current?.getLatestFrameBase64() ?? null;
+          client.appendUnit({
+            audioBase64,
+            videoFrameBase64: frame,
+            modality: activeModalityRef.current
+          });
+        },
+        onLevel: (rms) => setInputLevel(rms)
+      });
+      mic.setMuted(muted);
+      await mic.start();
+      micRef.current = mic;
+
+      await client.connect({ mode: modality, chatId: activeChatId, takeover: options.takeover });
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not start live conversation.');
+      client.disconnect();
+      clientRef.current = null;
+      stopAllMedia();
+      setLiveState('idle');
+    }
+  };
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    micRef.current?.setMuted(next);
+  };
+
+  const switchVision = async (nextSource: VisionSource, nextFacing = facing) => {
+    setVisionMenuOpen(false);
+    setFacing(nextFacing);
+    if (liveState === 'active') {
+      // Modality switch restarts the duplex session cleanly (audio vs omni require fixed init).
+      endCall('switch_vision');
+      setVisionSource(nextSource);
+      window.setTimeout(() => void startCall({ forceVision: nextSource }), 180);
+      return;
+    }
+    setVisionSource(nextSource);
+  };
+
+  const handleSendText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draftText.trim();
+    if (!text || sendingText) return;
+    setDraftText('');
+    setStatusError('');
+    setSendingText(true);
+    const nextMsgs: StoredChatMessage[] = [
+      ...messages,
+      { id: `u-${Date.now()}`, role: 'user', content: text }
+    ];
+    setMessages(nextMsgs);
+    setIsThinking(true);
+    try {
+      const res = await sendTextChat({
+        chatId: activeChatId,
+        messages: nextMsgs.map((m) => ({ role: m.role, content: m.content }))
+      });
+      setActiveChatId(res.chat.id);
+      setMessages(res.chat.messages);
+      setCaptionText(res.reply);
+      void refreshSessions();
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not send message.');
+    } finally {
+      setSendingText(false);
+      setIsThinking(false);
+    }
+  };
+
+  const handleOpenSession = async (id: string) => {
+    try {
+      const chat = await getChat(id);
+      setActiveChatId(chat.id);
+      setMessages(chat.messages);
+      const last = chat.messages[chat.messages.length - 1];
+      setCaptionText(last?.content ?? '');
+      setComposerOpen(true);
+      setHistoryOpen(false);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleNewSession = () => {
+    if (liveState === 'active') endCall('new_chat');
+    setActiveChatId(undefined);
+    setMessages([]);
+    setCaptionText('');
+    setStatusError('');
+    setHistoryOpen(false);
+  };
+
+  const handleReflect = async () => {
+    if (messages.length === 0 || reflecting) return;
+    setReflecting(true);
+    try {
+      const outcome = await reflectChat({
+        chatId: activeChatId,
+        messages: messages.map((m) => ({ role: m.role, content: m.content }))
+      });
+      onReflectionDone(outcome);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not reflect on this session.');
+    } finally {
+      setReflecting(false);
+    }
+  };
+
+  const connected = Boolean(omniStatus?.connected);
+  const orbState: MarimoOrbState =
+    liveState === 'connecting'
+      ? 'connecting'
+      : isThinking
+        ? 'thinking'
+        : isSpeaking
+          ? 'speaking'
+          : liveState === 'active'
+            ? 'listening'
+            : connected
+              ? 'idle'
+              : 'sleepy';
+
+  const statusHeadline =
+    liveState === 'connecting'
+      ? 'Opening channel…'
+      : isSpeaking
+        ? 'Speaking'
+        : isThinking
+          ? 'Thinking…'
+          : liveState === 'active'
+            ? muted
+              ? 'Mic muted'
+              : 'Listening'
+            : connected
+              ? 'Ready to talk'
+              : 'Model offline';
+
+  return (
+    <div className="pond-shell">
+      <div className="pond-caustics" aria-hidden="true" />
+
+      {/* Top edge bar */}
+      <header className="top-bar">
+        <div className="brand-pill">
+          <span className={`conn-dot${connected ? ' is-on' : ''}`} aria-hidden="true" />
+          <strong>My Marimo</strong>
+          <span className="brand-model">o 5.5</span>
+        </div>
+
+        <div className="top-actions">
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={() => {
+              setHistoryOpen((v) => !v);
+              void refreshSessions();
+            }}
+            aria-label="Sessions"
+            title="Sessions & history"
+          >
+            <History size={17} />
+          </button>
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={() => onOpenMemory('MEMORY.md')}
+            aria-label="Memory"
+            title="Memory & notes"
+          >
+            <BookOpen size={17} />
+          </button>
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={onToggleTheme}
+            aria-label="Switch theme"
+            title={settings.theme === 'dark-moss' ? 'Switch to Light Moss' : 'Switch to Dark Moss'}
+          >
+            {settings.theme === 'dark-moss' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={() => setHelpOpen(true)}
+            aria-label="Help"
+            title="Tips & shortcuts"
+          >
+            <HelpCircle size={17} />
+          </button>
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <Settings size={17} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main adaptive open-pond centerpiece */}
+      <main className={`pond-stage${composerOpen ? ' has-drawer' : ''}`}>
+        {dueReminders.length > 0 && (
+          <button
+            type="button"
+            className="whisper-pill"
+            onClick={() => onOpenMemory('REMINDERS.md')}
+          >
+            <Bell size={14} />
+            <span>
+              {dueReminders.length === 1
+                ? dueReminders[0]!.task
+                : `${dueReminders.length} reminders due`}
+            </span>
+          </button>
+        )}
+
+        <div className="presence-wrap">
+          <div className="orb-area">
+            <MarimoOrb
+              state={orbState}
+              inputLevel={inputLevel}
+              outputLevel={outputLevel}
+              hasDue={dueReminders.length > 0}
+              size={composerOpen ? 148 : 216}
+              onClick={() => {
+                if (liveState === 'idle') void startCall();
+                else if (liveState === 'active') handleToggleMute();
+              }}
+            />
+            <div className="presence-meta">
+              <h1>{statusHeadline}</h1>
+              <p className="presence-sub">
+                {liveState === 'active'
+                  ? 'Speak naturally anytime — interrupt whenever you like.'
+                  : connected
+                    ? 'Tap the moss ball or start a live voice or vision session.'
+                    : omniStatus?.error || 'Start MiniCPM-o 5.5 or check Settings to connect.'}
+              </p>
+            </div>
+          </div>
+
+          {visionSource !== 'off' && (
+            <div className="vision-pip">
+              <video ref={previewElRef} autoPlay playsInline muted />
+              <div className="vision-pip__bar">
+                <span>{visionSource === 'screen' ? 'Screen' : facing === 'environment' ? 'Rear cam' : 'Front cam'}</span>
+                {visionSource === 'camera' && (
+                  <button
+                    type="button"
+                    className="pip-btn"
+                    onClick={() => void switchVision('camera', facing === 'user' ? 'environment' : 'user')}
+                    aria-label="Flip camera"
+                  >
+                    <SwitchCamera size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pip-btn"
+                  onClick={() => void switchVision('off')}
+                  aria-label="Turn off vision"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {showCaptions && captionText && !composerOpen && (
+          <div className="caption-ribbon" role="status" aria-live="polite">
+            <p>{captionText}</p>
+          </div>
+        )}
+
+        {busyConflict && (
+          <div className="inline-alert">
+            <span>A live session is already active on another tab or device.</span>
+            <div className="inline-row">
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={() => void startCall({ takeover: true })}
+              >
+                Take over here
+              </button>
+              {!isLanClient && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={async () => {
+                    await forceCloseOmniSession();
+                    setBusyConflict(false);
+                    onRefreshStatus();
+                  }}
+                >
+                  Release lock
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {statusError && (
+          <div className="inline-alert is-error">
+            <span>{statusError}</span>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setStatusError('')}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {toolConfirm && (
+          <div className="tool-confirm-card">
+            <div className="tool-confirm-head">
+              <strong>Allow tool: {toolConfirm.toolName}</strong>
+              {toolConfirm.serverName && <span className="muted-text">{toolConfirm.serverName}</span>}
+            </div>
+            <pre className="tool-args">{JSON.stringify(toolConfirm.arguments, null, 2)}</pre>
+            <div className="inline-row">
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={() => {
+                  clientRef.current?.sendToolConfirm(toolConfirm.toolCallId, 'allow');
+                  setToolConfirm(null);
+                }}
+              >
+                Allow
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => {
+                  clientRef.current?.sendToolConfirm(toolConfirm.toolCallId, 'always');
+                  setToolConfirm(null);
+                }}
+              >
+                Always allow
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => {
+                  clientRef.current?.sendToolConfirm(toolConfirm.toolCallId, 'deny');
+                  setToolConfirm(null);
+                }}
+              >
+                Deny
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Transcript / typed drawer (expands gracefully when Type is toggled) */}
+        {composerOpen && (
+          <section className="transcript-sheet" aria-label="Conversation transcript">
+            <div className="transcript-head">
+              <span>{activeChatId ? 'Active session' : 'New thread'}</span>
+              <div className="inline-row">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={handleReflect}
+                    disabled={reflecting}
+                  >
+                    <Sparkles size={14} /> {reflecting ? 'Saving…' : 'Reflect & save'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setComposerOpen(false)}
+                  aria-label="Hide transcript"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="transcript-list">
+              {messages.length === 0 ? (
+                <p className="muted-text empty-note">
+                  Type a note below or start a live voice call — everything stays in your local <code>data/chats/</code>.
+                </p>
+              ) : (
+                messages.map((m) => (
+                  <div key={m.id} className={`msg-bubble msg-bubble--${m.role}`}>
+                    <span className="msg-role">{m.role === 'user' ? 'You' : 'Marimo'}</span>
+                    <p>{m.content}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form className="composer-form" onSubmit={handleSendText}>
+              <input
+                className="composer-input"
+                placeholder={
+                  liveState === 'active'
+                    ? 'End live voice to send a typed turn'
+                    : 'Message Marimo…'
+                }
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                disabled={liveState === 'active' || sendingText}
+              />
+              <button
+                type="submit"
+                className="icon-pill is-primary"
+                disabled={!draftText.trim() || liveState === 'active' || sendingText}
+                aria-label="Send message"
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          </section>
+        )}
+      </main>
+
+      {/* Bottom floating moss-glass control dock */}
+      <footer className="dock-wrap">
+        <div className="control-dock">
+          <button
+            type="button"
+            className={`dock-btn${showCaptions ? ' is-active' : ''}`}
+            onClick={() => setShowCaptions((v) => !v)}
+            aria-label="Toggle live captions"
+            title="Live captions"
+          >
+            <Captions size={19} />
+          </button>
+
+          <div className="dock-popover-anchor">
+            <button
+              type="button"
+              className={`dock-btn${visionSource !== 'off' ? ' is-active' : ''}`}
+              onClick={() => setVisionMenuOpen((v) => !v)}
+              aria-label="Camera and screen options"
+              title="Camera / screen"
+            >
+              {visionSource === 'screen' ? <MonitorUp size={19} /> : <Camera size={19} />}
+            </button>
+            {visionMenuOpen && (
+              <div className="dock-popover">
+                <button type="button" onClick={() => void switchVision('off')}>
+                  Off
+                </button>
+                <button type="button" onClick={() => void switchVision('camera', 'user')}>
+                  <Camera size={15} /> Front camera
+                </button>
+                <button type="button" onClick={() => void switchVision('camera', 'environment')}>
+                  <SwitchCamera size={15} /> Rear camera
+                </button>
+                <button type="button" onClick={() => void switchVision('screen')}>
+                  <MonitorUp size={15} /> Share screen
+                </button>
+              </div>
+            )}
+          </div>
+
+          {liveState === 'active' || liveState === 'connecting' ? (
+            <button
+              type="button"
+              className="dock-primary is-end"
+              onClick={() => endCall('user_ended')}
+            >
+              <PhoneOff size={18} />
+              <span>End</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="dock-primary"
+              onClick={() => void startCall()}
+            >
+              <Phone size={18} />
+              <span>Talk</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`dock-btn${muted ? ' is-muted' : ''}`}
+            onClick={handleToggleMute}
+            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+            title={muted ? 'Unmute' : 'Mute'}
+          >
+            {muted ? <MicOff size={19} /> : <Mic size={19} />}
+          </button>
+
+          <button
+            type="button"
+            className={`dock-btn${composerOpen ? ' is-active' : ''}`}
+            onClick={() => setComposerOpen((v) => !v)}
+            aria-label="Toggle typed chat and transcript"
+            title="Type / Transcript"
+          >
+            <MessageSquare size={19} />
+          </button>
+        </div>
+      </footer>
+
+      {/* On-demand Sessions / History slide-over */}
+      {historyOpen && (
+        <div className="side-backdrop" onClick={() => setHistoryOpen(false)}>
+          <aside className="side-drawer" onClick={(e) => e.stopPropagation()} aria-label="Sessions">
+            <div className="side-head">
+              <strong>Sessions</strong>
+              <div className="inline-row">
+                <button type="button" className="btn-secondary btn-sm" onClick={handleNewSession}>
+                  <Plus size={14} /> New
+                </button>
+                <button type="button" className="icon-btn" onClick={() => setHistoryOpen(false)} aria-label="Close">
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <input
+              className="text-input search-input"
+              placeholder="Search saved conversations…"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                void refreshSessions(e.target.value);
+              }}
+            />
+            <div className="session-list">
+              {sessions.length === 0 ? (
+                <p className="muted-text empty-note">No saved sessions yet.</p>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`session-row${s.id === activeChatId ? ' active' : ''}`}
+                  >
+                    <button type="button" className="session-main" onClick={() => void handleOpenSession(s.id)}>
+                      <div className="session-top">
+                        <strong>{s.title}</strong>
+                        {s.mode && <span className="mode-pill">{s.mode}</span>}
+                      </div>
+                      <span className="muted-text">{s.preview || `${s.messageCount} messages`}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      aria-label={`Delete ${s.title}`}
+                      onClick={async () => {
+                        await deleteChat(s.id);
+                        if (s.id === activeChatId) handleNewSession();
+                        void refreshSessions();
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Help modal */}
+      {helpOpen && (
+        <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
+          <div className="modal-card help-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Using My Marimo</h2>
+              <button type="button" className="icon-btn" onClick={() => setHelpOpen(false)} aria-label="Close help">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <ul className="help-list">
+                <li><strong>Natural interruption:</strong> Speak while Marimo is talking and playback stops immediately.</li>
+                <li><strong>Vision:</strong> Turn on your front/rear camera or share your screen so Marimo can see what you are looking at.</li>
+                <li><strong>Phone access:</strong> Enable <strong>Settings → Phone / LAN</strong> on your host PC to open My Marimo over HTTPS on your phone.</li>
+                <li><strong>Memory:</strong> Edit <code>SOUL.md</code>, <code>MEMORY.md</code>, <code>VOICE.md</code>, and <code>REMINDERS.md</code> anytime in the Memory drawer.</li>
+                <li><strong>One live call at a time:</strong> Local <code>llama-omni-server</code> supports a single active duplex session. Use <em>Take over here</em> if you switch devices.</li>
+              </ul>
+              <button type="button" className="btn-secondary" onClick={onRefreshStatus}>
+                <RefreshCw size={14} /> Recheck connection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

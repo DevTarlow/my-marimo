@@ -26,9 +26,12 @@ export interface StoredChatMessage {
   savedFiles?: string[];
 }
 
+export type ChatMode = 'text' | 'voice' | 'omni';
+
 export interface ChatThread {
   id: string;
   title: string;
+  mode?: ChatMode;
   createdAt: string;
   updatedAt: string;
   reflectedAt?: string;
@@ -38,6 +41,7 @@ export interface ChatThread {
 export interface ChatThreadSummary {
   id: string;
   title: string;
+  mode?: ChatMode;
   createdAt: string;
   updatedAt: string;
   reflectedAt?: string;
@@ -102,6 +106,9 @@ export async function listChats(): Promise<ChatThreadSummary[]> {
       summaries.push({
         id: parsed.id,
         title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title : deriveChatTitle(parsed.messages),
+        ...(parsed.mode === 'text' || parsed.mode === 'voice' || parsed.mode === 'omni'
+          ? { mode: parsed.mode }
+          : {}),
         createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date(0).toISOString(),
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date(0).toISOString(),
         ...(typeof parsed.reflectedAt === 'string' ? { reflectedAt: parsed.reflectedAt } : {}),
@@ -138,6 +145,7 @@ export async function getChat(id: string): Promise<ChatThread | null> {
 export async function saveChat(input: {
   id?: string;
   title?: string;
+  mode?: ChatMode;
   createdAt?: string;
   reflectedAt?: string;
   messages: StoredChatMessage[];
@@ -152,6 +160,8 @@ export async function saveChat(input: {
       Boolean(m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
   );
 
+  const mode = input.mode ?? existing?.mode;
+
   const thread: ChatThread = {
     id,
     title:
@@ -160,6 +170,7 @@ export async function saveChat(input: {
         : existing?.title && existing.title !== 'New conversation'
           ? existing.title
           : deriveChatTitle(messages),
+    ...(mode ? { mode } : {}),
     createdAt: existing?.createdAt ?? input.createdAt ?? nowIso,
     updatedAt: nowIso,
     ...(input.reflectedAt ?? existing?.reflectedAt

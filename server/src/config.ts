@@ -13,46 +13,49 @@ export const NOTES_DIR = path.join(DATA_DIR, 'notes');
 export const SKILLS_DIR = path.join(DATA_DIR, 'skills');
 export const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
 export const MCP_CONFIG_PATH = path.join(DATA_DIR, 'mcp.json');
-
-export interface SamplingOverrides {
-  temperature?: number;
-  top_p?: number;
-  top_k?: number;
-  min_p?: number;
-  presence_penalty?: number;
-  repetition_penalty?: number;
-}
+export const CERTS_DIR = path.join(DATA_DIR, 'certs');
+export const LAN_DEVICES_PATH = path.join(DATA_DIR, 'lan-devices.json');
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
 export type GrowthFeedbackMode = 'review' | 'auto-summary' | 'quiet';
 export type ReflectionDetailLevel = 'concise' | 'detailed';
-export type RuntimeMode = 'external' | 'managed';
+export type RuntimeMode = 'managed' | 'external-engine' | 'external-gateway';
+export type OmniVideoFps = 0.5 | 1 | 2;
 
-export const MIN_CONTEXT_LIMIT_TOKENS = 2048;
-export const DEFAULT_CONTEXT_LIMIT_TOKENS = 8192;
-export const MAX_CONTEXT_LIMIT_TOKENS = 131072;
+export const MIN_OMNI_CONTEXT_TOKENS = 4096;
+export const DEFAULT_OMNI_CONTEXT_TOKENS = 16384;
+export const MAX_OMNI_CONTEXT_TOKENS = 32768;
+
+export const DEFAULT_MANAGED_ENGINE_PORT = 19096;
+export const DEFAULT_LAN_PORT = 9530;
 
 export interface AppSettings {
   runtimeMode: RuntimeMode;
-  managedModelPath: string;
+  omniEngineUrl: string;
+  omniGatewayUrl: string;
+  omniApiKey: string;
+  omniModelDir: string;
+  omniFcEnabled: boolean;
+  omniVisionEnabled: boolean;
+  omniVideoFps: OmniVideoFps;
+  omniMoeCpuLayers: number | null;
+  omniContextSize: number;
+  managedEnginePort: number;
   onboardingCompleted: boolean;
-  endpoint: string;
-  model: string;
-  contextLimitTokens: number;
-  enableThinking: boolean;
-  noThinkPrefill: boolean;
-  useCustomSampling: boolean;
-  samplingOverrides: SamplingOverrides;
   theme: 'light' | 'dark-moss';
-  alwaysOnTop: boolean;
-  devFineTuneCapture: boolean;
-  activeLoraAdapter: string;
   growthFeedbackMode: GrowthFeedbackMode;
   reflectionDetail: ReflectionDetailLevel;
   reminderAlertsEnabled: boolean;
   muteReminderSound: boolean;
   notificationSound: NotificationSound;
   notificationVolume: number;
+  lanModeEnabled: boolean;
+  lanPort: number;
+}
+
+export interface PublicAppSettings extends Omit<AppSettings, 'omniApiKey'> {
+  hasOmniApiKey: boolean;
+  omniApiKeyPreview: string;
 }
 
 export interface McpServerConfig {
@@ -75,26 +78,27 @@ export interface McpConfig {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  runtimeMode: 'external',
-  managedModelPath: '',
+  runtimeMode: 'external-gateway',
+  omniEngineUrl: 'http://127.0.0.1:19095',
+  omniGatewayUrl: 'ws://127.0.0.1:8066/v1/realtime',
+  omniApiKey: '',
+  omniModelDir: path.join(DATA_DIR, 'models', 'MiniCPM-o-5_5'),
+  omniFcEnabled: false,
+  omniVisionEnabled: false,
+  omniVideoFps: 1,
+  omniMoeCpuLayers: null,
+  omniContextSize: DEFAULT_OMNI_CONTEXT_TOKENS,
+  managedEnginePort: DEFAULT_MANAGED_ENGINE_PORT,
   onboardingCompleted: false,
-  endpoint: 'http://127.0.0.1:8080/v1',
-  model: 'MiniCPM5-2B',
-  contextLimitTokens: DEFAULT_CONTEXT_LIMIT_TOKENS,
-  enableThinking: false,
-  noThinkPrefill: false,
-  useCustomSampling: false,
-  samplingOverrides: {},
   theme: 'light',
-  alwaysOnTop: false,
-  devFineTuneCapture: false,
-  activeLoraAdapter: '',
   growthFeedbackMode: 'review',
   reflectionDetail: 'concise',
   reminderAlertsEnabled: true,
   muteReminderSound: false,
   notificationSound: 'chime',
-  notificationVolume: 70
+  notificationVolume: 70,
+  lanModeEnabled: false,
+  lanPort: DEFAULT_LAN_PORT
 };
 
 export const DEFAULT_MCP_CONFIG: McpConfig = {
@@ -103,14 +107,7 @@ export const DEFAULT_MCP_CONFIG: McpConfig = {
 
 export function normalizeEndpoint(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '');
-  return trimmed || DEFAULT_SETTINGS.endpoint;
-}
-
-function sanitizeNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  return undefined;
+  return trimmed;
 }
 
 function sanitizeNotificationSound(value: unknown): NotificationSound {
@@ -141,79 +138,75 @@ function sanitizeReflectionDetail(value: unknown): ReflectionDetailLevel {
   return DEFAULT_SETTINGS.reflectionDetail;
 }
 
-function sanitizeContextLimitTokens(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return Math.round(Math.min(MAX_CONTEXT_LIMIT_TOKENS, Math.max(MIN_CONTEXT_LIMIT_TOKENS, value)));
+function sanitizeRuntimeMode(value: unknown): RuntimeMode {
+  if (value === 'managed' || value === 'external-engine' || value === 'external-gateway') {
+    return value;
   }
-  return DEFAULT_SETTINGS.contextLimitTokens;
+  return DEFAULT_SETTINGS.runtimeMode;
+}
+
+function sanitizeVideoFps(value: unknown): OmniVideoFps {
+  if (value === 0.5 || value === 1 || value === 2) {
+    return value;
+  }
+  return DEFAULT_SETTINGS.omniVideoFps;
+}
+
+function sanitizePort(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65535) {
+    return value;
+  }
+  return fallback;
+}
+
+function sanitizeContextSize(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.round(
+      Math.min(MAX_OMNI_CONTEXT_TOKENS, Math.max(MIN_OMNI_CONTEXT_TOKENS, value))
+    );
+  }
+  return DEFAULT_SETTINGS.omniContextSize;
+}
+
+function sanitizeMoeLayers(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 64) {
+    return value;
+  }
+  return null;
 }
 
 export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unknown>): AppSettings {
-  const rawOverrides =
-    raw.samplingOverrides && typeof raw.samplingOverrides === 'object'
-      ? (raw.samplingOverrides as Record<string, unknown>)
-      : {};
-
-  // Also honor top-level numeric sampling keys if a user edited settings.json directly.
-  const temperature = sanitizeNumber(rawOverrides.temperature ?? raw.temperature);
-  const top_p = sanitizeNumber(rawOverrides.top_p ?? raw.top_p);
-  const top_k = sanitizeNumber(rawOverrides.top_k ?? raw.top_k);
-  const min_p = sanitizeNumber(rawOverrides.min_p ?? raw.min_p);
-  const presence_penalty = sanitizeNumber(rawOverrides.presence_penalty ?? raw.presence_penalty);
-  const repetition_penalty = sanitizeNumber(
-    rawOverrides.repetition_penalty ?? raw.repetition_penalty
-  );
-
-  const samplingOverrides: SamplingOverrides = {};
-  if (temperature !== undefined) samplingOverrides.temperature = temperature;
-  if (top_p !== undefined) samplingOverrides.top_p = top_p;
-  if (top_k !== undefined) samplingOverrides.top_k = top_k;
-  if (min_p !== undefined) samplingOverrides.min_p = min_p;
-  if (presence_penalty !== undefined) samplingOverrides.presence_penalty = presence_penalty;
-  if (repetition_penalty !== undefined) samplingOverrides.repetition_penalty = repetition_penalty;
-
-  const hasDirectOverrides = Object.keys(samplingOverrides).length > 0;
-  const useCustomSampling =
-    typeof raw.useCustomSampling === 'boolean' ? raw.useCustomSampling : hasDirectOverrides;
-
   return {
-    runtimeMode: raw.runtimeMode === 'managed' ? 'managed' : 'external',
-    managedModelPath:
-      typeof raw.managedModelPath === 'string' ? raw.managedModelPath.trim() : '',
+    runtimeMode: sanitizeRuntimeMode(raw.runtimeMode),
+    omniEngineUrl:
+      typeof raw.omniEngineUrl === 'string' && raw.omniEngineUrl.trim()
+        ? normalizeEndpoint(raw.omniEngineUrl)
+        : DEFAULT_SETTINGS.omniEngineUrl,
+    omniGatewayUrl:
+      typeof raw.omniGatewayUrl === 'string'
+        ? normalizeEndpoint(raw.omniGatewayUrl)
+        : DEFAULT_SETTINGS.omniGatewayUrl,
+    omniApiKey: typeof raw.omniApiKey === 'string' ? raw.omniApiKey.trim() : '',
+    omniModelDir:
+      typeof raw.omniModelDir === 'string' && raw.omniModelDir.trim()
+        ? raw.omniModelDir.trim()
+        : DEFAULT_SETTINGS.omniModelDir,
+    omniFcEnabled:
+      typeof raw.omniFcEnabled === 'boolean' ? raw.omniFcEnabled : DEFAULT_SETTINGS.omniFcEnabled,
+    omniVisionEnabled:
+      typeof raw.omniVisionEnabled === 'boolean'
+        ? raw.omniVisionEnabled
+        : DEFAULT_SETTINGS.omniVisionEnabled,
+    omniVideoFps: sanitizeVideoFps(raw.omniVideoFps),
+    omniMoeCpuLayers: sanitizeMoeLayers(raw.omniMoeCpuLayers),
+    omniContextSize: sanitizeContextSize(raw.omniContextSize),
+    managedEnginePort: sanitizePort(raw.managedEnginePort, DEFAULT_MANAGED_ENGINE_PORT),
     onboardingCompleted:
       typeof raw.onboardingCompleted === 'boolean'
         ? raw.onboardingCompleted
         : DEFAULT_SETTINGS.onboardingCompleted,
-    endpoint:
-      typeof raw.endpoint === 'string' && raw.endpoint.trim()
-        ? normalizeEndpoint(raw.endpoint)
-        : DEFAULT_SETTINGS.endpoint,
-    model:
-      typeof raw.model === 'string' && raw.model.trim()
-        ? raw.model.trim()
-        : DEFAULT_SETTINGS.model,
-    contextLimitTokens: sanitizeContextLimitTokens(raw.contextLimitTokens),
-    enableThinking:
-      typeof raw.enableThinking === 'boolean'
-        ? raw.enableThinking
-        : DEFAULT_SETTINGS.enableThinking,
-    noThinkPrefill:
-      typeof raw.noThinkPrefill === 'boolean'
-        ? raw.noThinkPrefill
-        : DEFAULT_SETTINGS.noThinkPrefill,
-    useCustomSampling,
-    samplingOverrides,
     theme: raw.theme === 'dark-moss' ? 'dark-moss' : 'light',
-    alwaysOnTop:
-      typeof raw.alwaysOnTop === 'boolean' ? raw.alwaysOnTop : DEFAULT_SETTINGS.alwaysOnTop,
-    devFineTuneCapture:
-      typeof raw.devFineTuneCapture === 'boolean'
-        ? raw.devFineTuneCapture
-        : DEFAULT_SETTINGS.devFineTuneCapture,
-    activeLoraAdapter:
-      typeof raw.activeLoraAdapter === 'string'
-        ? raw.activeLoraAdapter.trim().replace(/[^a-zA-Z0-9_.-]/g, '')
-        : DEFAULT_SETTINGS.activeLoraAdapter,
     growthFeedbackMode: sanitizeGrowthFeedbackMode(raw.growthFeedbackMode),
     reflectionDetail: sanitizeReflectionDetail(raw.reflectionDetail),
     reminderAlertsEnabled:
@@ -225,7 +218,23 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
         ? raw.muteReminderSound
         : DEFAULT_SETTINGS.muteReminderSound,
     notificationSound: sanitizeNotificationSound(raw.notificationSound),
-    notificationVolume: sanitizeNotificationVolume(raw.notificationVolume)
+    notificationVolume: sanitizeNotificationVolume(raw.notificationVolume),
+    lanModeEnabled:
+      typeof raw.lanModeEnabled === 'boolean'
+        ? raw.lanModeEnabled
+        : DEFAULT_SETTINGS.lanModeEnabled,
+    lanPort: sanitizePort(raw.lanPort, DEFAULT_LAN_PORT)
+  };
+}
+
+export function toPublicSettings(settings: AppSettings): PublicAppSettings {
+  const { omniApiKey, ...rest } = settings;
+  const trimmed = omniApiKey.trim();
+  return {
+    ...rest,
+    hasOmniApiKey: trimmed.length > 0,
+    omniApiKeyPreview:
+      trimmed.length >= 8 ? `${trimmed.slice(0, 3)}…${trimmed.slice(-4)}` : trimmed ? '••••' : ''
   };
 }
 
@@ -315,13 +324,18 @@ export async function loadSettings(): Promise<AppSettings> {
   }
 }
 
-export async function saveSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+export async function saveSettings(next: Partial<AppSettings> & { clearOmniApiKey?: boolean }): Promise<AppSettings> {
   const current = await loadSettings();
+  const nextApiKey = next.clearOmniApiKey
+    ? ''
+    : typeof next.omniApiKey === 'string'
+      ? next.omniApiKey
+      : current.omniApiKey;
+
   const merged = sanitizeSettings({
     ...current,
     ...next,
-    samplingOverrides:
-      next.samplingOverrides !== undefined ? next.samplingOverrides : current.samplingOverrides
+    omniApiKey: nextApiKey
   });
   await writeJsonAtomic(SETTINGS_PATH, merged);
   return merged;
@@ -352,16 +366,11 @@ export async function setMcpToolConfirmOverride(
   toolName: string,
   requireConfirm: boolean
 ): Promise<McpConfig> {
-  const current = await loadMcpConfig();
-  const nextServers = current.servers.map((server) => {
-    if (server.id !== serverId) return server;
-    return {
-      ...server,
-      toolConfirmOverrides: {
-        ...server.toolConfirmOverrides,
-        [toolName]: requireConfirm
-      }
-    };
-  });
-  return saveMcpConfig({ servers: nextServers });
+  const config = await loadMcpConfig();
+  const target = config.servers.find((s) => s.id === serverId);
+  if (!target) {
+    throw new Error(`MCP server "${serverId}" not found.`);
+  }
+  target.toolConfirmOverrides[toolName] = requireConfirm;
+  return saveMcpConfig(config);
 }

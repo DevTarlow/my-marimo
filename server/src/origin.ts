@@ -1,6 +1,9 @@
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-export function isAllowedOrigin(origin: string): boolean {
+export function isAllowedOrigin(
+  origin: string,
+  extraAllowedOrigins: ReadonlySet<string> = new Set()
+): boolean {
   let url: URL;
   try {
     url = new URL(origin);
@@ -8,17 +11,14 @@ export function isAllowedOrigin(origin: string): boolean {
     return false;
   }
 
-  if (url.protocol === 'tauri:') {
-    return url.hostname === 'localhost';
-  }
-
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return false;
   }
 
-  if (url.hostname === 'tauri.localhost') {
+  if (LOCAL_HOSTNAMES.has(url.hostname)) {
     return true;
   }
 
-  return LOCAL_HOSTNAMES.has(url.hostname);
+  const normalized = `${url.protocol}//${url.host}`;
+  return extraAllowedOrigins.has(normalized);
 }

@@ -3,7 +3,7 @@ import { CalendarPlus, Check, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import {
   clearCompletedReminders,
   getMemoryFile,
-  getMemoryList,
+  getMemoryFiles as getMemoryList,
   restoreDefaultSoul,
   saveMemoryFile,
   type MemoryFileEntry

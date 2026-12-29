@@ -1,10 +1,10 @@
 {
   "name": "My Marimo",
   "short_name": "My Marimo",
-  "description": "Calm, 100% local-first desktop companion tuned for MiniCPM5-2B",
+  "description": "Calm, local-first omni assistant powered by MiniCPM-o 5.5",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F7F6F2",
+  "background_color": "#EEF2E9",
   "theme_color": "#3D6B4E",
   "icons": [
     {

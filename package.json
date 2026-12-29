@@ -1,8 +1,8 @@
 {
   "name": "my-marimo",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "My Marimo (MiniCPM Edition) - calm, 100% local-first desktop companion",
+  "description": "My Marimo (MiniCPM-o 5.5 Edition) - calm, local-first omni assistant",
   "workspaces": [
     "server",
     "web"
@@ -13,14 +13,9 @@
     "typecheck": "npm --workspace=server run typecheck && npm --workspace=web run typecheck",
     "test": "npm --workspace=server run test && npm --workspace=web run test",
     "start": "npm --workspace=server run start",
-    "fetch:llama": "node scripts/fetch-llama-server.mjs",
-    "training": "npm --workspace=server run training --",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "fetch:omni": "node scripts/setup-llama-omni.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0",
     "concurrently": "^10.1.0",
     "typescript": "^7.0.2"
   }
