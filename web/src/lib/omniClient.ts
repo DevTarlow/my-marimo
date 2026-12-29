@@ -12,7 +12,7 @@ export interface ToolConfirmRequest {
 export interface OmniClientCallbacks {
   onSessionCreated?: (info: { sessionId: string; chatId: string; modality: 'audio' | 'omni'; fcEnabled: boolean }) => void;
   onTextDelta?: (text: string, responseId?: string) => void;
-  onAudioDelta?: (audioBase64: string) => void;
+  onAudioDelta?: (audioBase64: string, sampleRate?: number) => void;
   onListen?: () => void;
   onResponseDone?: (text: string, responseId?: string) => void;
   onToolConfirmRequest?: (req: ToolConfirmRequest) => void;
@@ -32,7 +32,12 @@ export class OmniRealtimeClient {
     return this.ready && this.ws?.readyState === WebSocket.OPEN;
   }
 
-  async connect(options: { mode: 'audio' | 'omni'; chatId?: string; takeover?: boolean }): Promise<void> {
+  async connect(options: {
+    mode: 'audio' | 'omni';
+    chatId?: string;
+    takeover?: boolean;
+    useTts?: boolean;
+  }): Promise<void> {
     this.disconnect();
     const url = getOmniWsUrl(options);
     const ws = new WebSocket(url);
@@ -57,7 +62,7 @@ export class OmniRealtimeClient {
             payload: {
               mode: 'full_duplex',
               input_mode: options.mode,
-              use_tts: true
+              use_tts: options.useTts ?? true
             }
           })
         );
@@ -135,13 +140,40 @@ export class OmniRealtimeClient {
     }
 
     if (type === 'response.output.delta') {
-      const delta = (event.delta as Record<string, unknown> | undefined) ?? event;
-      const kind = String(delta.kind ?? event.kind ?? '');
+      const delta =
+        event.delta && typeof event.delta === 'object'
+          ? (event.delta as Record<string, unknown>)
+          : undefined;
+      const kind = String(event.kind ?? delta?.kind ?? '');
       const respId = typeof event.response_id === 'string' ? event.response_id : undefined;
-      if (kind === 'text' && typeof delta.text === 'string') {
-        this.callbacks.onTextDelta?.(delta.text, respId);
-      } else if (kind === 'audio' && typeof delta.audio_base64 === 'string') {
-        this.callbacks.onAudioDelta?.(delta.audio_base64);
+
+      if (kind === 'text') {
+        const text =
+          typeof event.text === 'string'
+            ? event.text
+            : typeof delta?.text === 'string'
+              ? delta.text
+              : '';
+        if (text) this.callbacks.onTextDelta?.(text, respId);
+      } else if (kind === 'audio') {
+        // llama.cpp-omni emits top-level `event.audio`; other gateways may use `audio_base64` / nested `delta`.
+        const audio =
+          typeof event.audio === 'string'
+            ? event.audio
+            : typeof event.audio_base64 === 'string'
+              ? event.audio_base64
+              : typeof delta?.audio === 'string'
+                ? delta.audio
+                : typeof delta?.audio_base64 === 'string'
+                  ? delta.audio_base64
+                  : '';
+        const sr =
+          typeof event.sample_rate === 'number'
+            ? event.sample_rate
+            : typeof delta?.sample_rate === 'number'
+              ? delta.sample_rate
+              : 24_000;
+        if (audio) this.callbacks.onAudioDelta?.(audio, sr);
       } else if (kind === 'listen') {
         this.callbacks.onListen?.();
       }

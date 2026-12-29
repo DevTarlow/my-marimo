@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
+import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { saveChat, type ChatMode, type StoredChatMessage } from './chats.js';
-import { normalizeEndpoint, type AppSettings, type McpConfig } from './config.js';
+import { VOICES_DIR, normalizeEndpoint, type AppSettings, type McpConfig } from './config.js';
 import type { McpManager } from './mcp.js';
 import { buildOmniSystemPrompt } from './memory.js';
 import { listDueReminders } from './reminders.js';
@@ -184,6 +186,7 @@ export function buildNormalizedSessionInit(options: {
   fcEnabled: boolean;
   tools?: UnifiedTool[];
   generateAudio?: boolean;
+  refAudioBase64?: string;
 }): Record<string, unknown> {
   const base: Record<string, unknown> = options.rawPayload ? { ...options.rawPayload } : {};
   delete base.session_id;
@@ -204,6 +207,13 @@ export function buildNormalizedSessionInit(options: {
     }
     base.fc_duplex = true;
     base.generate_audio = options.generateAudio ?? true;
+    if (options.refAudioBase64) {
+      base.tts_prompt_audio = {
+        source: 'base64',
+        format: 'wav',
+        data: options.refAudioBase64
+      };
+    }
     const openAiTools = options.tools && options.tools.length > 0 ? toOpenAiTools(options.tools) : [];
     base.system = {
       segments: [{ type: 'text', text: options.systemPrompt }],
@@ -218,6 +228,10 @@ export function buildNormalizedSessionInit(options: {
     base.fc_duplex = false;
     base.use_tts = options.generateAudio ?? true;
     base.system_prompt = options.systemPrompt;
+    if (options.refAudioBase64) {
+      base.ref_audio_base64 = options.refAudioBase64;
+      base.tts_ref_audio_base64 = options.refAudioBase64;
+    }
   }
 
   return base;
@@ -417,7 +431,12 @@ export class OmniBridgeManager {
           if (type === 'response.output.delta') {
             const delta = (event.delta as Record<string, unknown> | undefined) ?? event;
             const kind = String(delta.kind ?? event.kind ?? '');
-            const chunk = typeof delta.text === 'string' ? delta.text : '';
+            const chunk =
+              typeof event.text === 'string'
+                ? event.text
+                : typeof delta.text === 'string'
+                  ? delta.text
+                  : '';
             if (kind === 'text' && chunk) {
               fullText += chunk;
               options.onDelta?.(chunk);
@@ -714,13 +733,28 @@ export class OmniBridgeManager {
       fcEnabled: handle.info.fcEnabled
     });
 
+    let refAudioBase64: string | undefined;
+    if (settings.omniVoiceFile && settings.runtimeMode !== 'external-gateway') {
+      const safeName = path.basename(settings.omniVoiceFile);
+      try {
+        const wavBuf = await fs.readFile(path.join(VOICES_DIR, safeName));
+        if (wavBuf.length > 0) {
+          refAudioBase64 = wavBuf.toString('base64');
+        }
+      } catch {
+        // Ignore missing custom voice file and fall back to engine default.
+      }
+    }
+
     const normalizedPayload = buildNormalizedSessionInit({
       rawPayload,
       systemPrompt,
       modality: requestedModality,
       fcEnabled: handle.info.fcEnabled,
       tools: Array.from(handle.toolMap.values()),
-      generateAudio: rawPayload.use_tts !== false && rawPayload.generate_audio !== false
+      generateAudio:
+        settings.omniUseTts && rawPayload.use_tts !== false && rawPayload.generate_audio !== false,
+      refAudioBase64
     });
 
     const headers: Record<string, string> = {};
@@ -769,7 +803,12 @@ export class OmniBridgeManager {
       if (type === 'response.output.delta') {
         const delta = (event.delta as Record<string, unknown> | undefined) ?? event;
         const kind = String(delta.kind ?? event.kind ?? '');
-        const text = typeof delta.text === 'string' ? delta.text : '';
+        const text =
+          typeof event.text === 'string'
+            ? event.text
+            : typeof delta.text === 'string'
+              ? delta.text
+              : '';
         if (kind === 'text' && text) {
           const respId = typeof event.response_id === 'string' ? event.response_id : 'active';
           if (handle.currentResponseId && handle.currentResponseId !== respId) {

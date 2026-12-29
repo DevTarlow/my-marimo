@@ -14,6 +14,7 @@ export const SKILLS_DIR = path.join(DATA_DIR, 'skills');
 export const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
 export const MCP_CONFIG_PATH = path.join(DATA_DIR, 'mcp.json');
 export const CERTS_DIR = path.join(DATA_DIR, 'certs');
+export const VOICES_DIR = path.join(DATA_DIR, 'voices');
 export const LAN_DEVICES_PATH = path.join(DATA_DIR, 'lan-devices.json');
 
 export type NotificationSound = 'chime' | 'bell' | 'soft-ping' | 'none';
@@ -38,6 +39,9 @@ export interface AppSettings {
   omniFcEnabled: boolean;
   omniVisionEnabled: boolean;
   omniVideoFps: OmniVideoFps;
+  omniUseTts: boolean;
+  omniOutputVolume: number;
+  omniVoiceFile: string;
   omniMoeCpuLayers: number | null;
   omniContextSize: number;
   managedEnginePort: number;
@@ -86,6 +90,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   omniFcEnabled: false,
   omniVisionEnabled: false,
   omniVideoFps: 1,
+  omniUseTts: true,
+  omniOutputVolume: 100,
+  omniVoiceFile: '',
   omniMoeCpuLayers: null,
   omniContextSize: DEFAULT_OMNI_CONTEXT_TOKENS,
   managedEnginePort: DEFAULT_MANAGED_ENGINE_PORT,
@@ -199,6 +206,15 @@ export function sanitizeSettings(raw: Partial<AppSettings> & Record<string, unkn
         ? raw.omniVisionEnabled
         : DEFAULT_SETTINGS.omniVisionEnabled,
     omniVideoFps: sanitizeVideoFps(raw.omniVideoFps),
+    omniUseTts:
+      typeof raw.omniUseTts === 'boolean' ? raw.omniUseTts : DEFAULT_SETTINGS.omniUseTts,
+    omniOutputVolume: sanitizeNotificationVolume(
+      raw.omniOutputVolume ?? DEFAULT_SETTINGS.omniOutputVolume
+    ),
+    omniVoiceFile:
+      typeof raw.omniVoiceFile === 'string'
+        ? raw.omniVoiceFile.trim().replace(/[^a-zA-Z0-9_.-]/g, '')
+        : '',
     omniMoeCpuLayers: sanitizeMoeLayers(raw.omniMoeCpuLayers),
     omniContextSize: sanitizeContextSize(raw.omniContextSize),
     managedEnginePort: sanitizePort(raw.managedEnginePort, DEFAULT_MANAGED_ENGINE_PORT),

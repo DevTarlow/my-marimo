@@ -86,7 +86,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 | `MARIMO_LLAMA_OMNI_BIN` | auto-detected | Override path to `llama-omni-server`. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for `turn_based` reflection extraction. |
 | `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev. |
-| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniVideoFps`, `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
+| `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniVideoFps`, `omniUseTts`, `omniOutputVolume`, `omniVoiceFile`, `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 
 ## Data and state
@@ -106,6 +106,7 @@ Everything Marimo knows lives in `data/` (gitignored except `data/mcp.example.js
 - `lan-devices.json`: SHA-256 hashes of paired LAN device tokens.
 - `llama-omni-server.pid`: orphan-cleanup PID tracking for managed engine runs.
 - `omni-output/`: runtime output directory passed to `/v1/stream/omni_init`.
+- `voices/*.wav`: optional user-uploaded reference voice clips for custom voice cloning (used in `external-engine` / `managed` modes; external Python gateways strip voice references).
 - `skills/*/SKILL.md`: optional on-demand skills (`skills.example/` holds templates).
 
 ---

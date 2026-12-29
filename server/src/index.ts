@@ -14,6 +14,7 @@ import {
   type StoredChatMessage
 } from './chats.js';
 import {
+  VOICES_DIR,
   loadMcpConfig,
   loadSettings,
   saveMcpConfig,
@@ -111,7 +112,8 @@ const LAN_ADMIN_PREFIXES = [
   '/api/lan/toggle',
   '/api/lan/pair/start',
   '/api/lan/devices',
-  '/api/mcp'
+  '/api/mcp',
+  '/api/voices'
 ];
 
 app.use((req, res, next) => {
@@ -397,6 +399,61 @@ app.delete('/api/lan/devices/:id', async (req, res) => {
     return;
   }
   res.json({ ok: true });
+});
+
+// ── Custom voice reference WAVs (data/voices/) ─────────────────────────────
+
+app.get('/api/voices', async (_req, res) => {
+  try {
+    await fs.promises.mkdir(VOICES_DIR, { recursive: true });
+    const entries = await fs.promises.readdir(VOICES_DIR);
+    const voices = entries
+      .filter((name) => name.toLowerCase().endsWith('.wav') && /^[a-zA-Z0-9_.-]+$/.test(name))
+      .sort();
+    res.json({ voices });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post(
+  '/api/voices',
+  express.raw({ type: ['audio/wav', 'audio/x-wav', 'application/octet-stream'], limit: '5mb' }),
+  async (req, res) => {
+    try {
+      const rawName = String(req.headers['x-voice-filename'] ?? 'custom-voice.wav');
+      const cleaned = path.basename(rawName).replace(/[^a-zA-Z0-9_.-]/g, '_');
+      const filename = cleaned.toLowerCase().endsWith('.wav') ? cleaned : `${cleaned}.wav`;
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || body.length < 44 || body.subarray(0, 4).toString('ascii') !== 'RIFF') {
+        res.status(400).json({ error: 'Please upload a valid .wav audio file (max 5 MB).' });
+        return;
+      }
+      await fs.promises.mkdir(VOICES_DIR, { recursive: true });
+      await fs.promises.writeFile(path.join(VOICES_DIR, filename), body);
+      res.json({ ok: true, filename, sizeBytes: body.length });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+);
+
+app.delete('/api/voices/:name', async (req, res) => {
+  try {
+    const safeName = path.basename(req.params.name).replace(/[^a-zA-Z0-9_.-]/g, '');
+    if (!safeName.toLowerCase().endsWith('.wav')) {
+      res.status(400).json({ error: 'Invalid voice filename.' });
+      return;
+    }
+    await fs.promises.unlink(path.join(VOICES_DIR, safeName)).catch(() => {});
+    const settings = await loadSettings();
+    if (settings.omniVoiceFile === safeName) {
+      await saveSettings({ omniVoiceFile: '' });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 // ── Settings ───────────────────────────────────────────────────────────────

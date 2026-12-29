@@ -71,6 +71,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [liveState, setLiveState] = useState<'idle' | 'connecting' | 'active'>('idle');
   const [muted, setMuted] = useState(false);
   const [visionSource, setVisionSource] = useState<VisionSource>('off');
+  const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [facing, setFacing] = useState<CameraFacing>('user');
   const [visionMenuOpen, setVisionMenuOpen] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
@@ -142,51 +143,98 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     onLiveActiveChange(liveState === 'active' || liveState === 'connecting');
   }, [liveState, onLiveActiveChange]);
 
-  const stopAllMedia = () => {
-    micRef.current?.stop();
-    micRef.current = null;
+  useEffect(() => {
+    const el = previewElRef.current;
+    if (!el) return;
+    el.srcObject = videoStream;
+    if (videoStream) {
+      void el.play().catch(() => {});
+    }
+  }, [videoStream, visionSource]);
+
+  useEffect(() => {
+    playerRef.current?.setVolume((settings.omniOutputVolume ?? 100) / 100);
+  }, [settings.omniOutputVolume]);
+
+  const stopVideoOnly = () => {
     videoRef.current?.stop();
     videoRef.current = null;
-    playerRef.current?.destroy();
-    playerRef.current = null;
+    setVideoStream(null);
     if (previewElRef.current) {
       previewElRef.current.srcObject = null;
     }
+  };
+
+  const stopAllMedia = (options: { keepVideo?: boolean } = {}) => {
+    micRef.current?.stop();
+    micRef.current = null;
+    if (!options.keepVideo) {
+      stopVideoOnly();
+    }
+    playerRef.current?.destroy();
+    playerRef.current = null;
     setInputLevel(0);
     setOutputLevel(0);
     setIsSpeaking(false);
     setIsThinking(false);
   };
 
-  const endCall = (reason = 'client_closed') => {
+  const endCall = (reason = 'client_closed', options: { keepVideo?: boolean } = {}) => {
     clientRef.current?.close(reason);
     clientRef.current = null;
-    stopAllMedia();
+    stopAllMedia({ keepVideo: options.keepVideo });
     setLiveState('idle');
-    setVisionSource('off');
+    if (!options.keepVideo) {
+      setVisionSource('off');
+    }
     setToolConfirm(null);
     draftAssistantRef.current = '';
     void refreshSessions();
     onRefreshStatus();
   };
 
-  const startCall = async (options: { takeover?: boolean; forceVision?: VisionSource } = {}) => {
+  const acquireVideo = async (
+    source: VisionSource,
+    nextFacing: CameraFacing
+  ): Promise<MediaStream | null> => {
+    stopVideoOnly();
+    if (source === 'off') {
+      setVisionSource('off');
+      return null;
+    }
+    const videoCap = new OmniVideoCapture();
+    const stream = await videoCap.start(source, { facing: nextFacing, fps: settings.omniVideoFps });
+    videoRef.current = videoCap;
+    setVisionSource(source);
+    setVideoStream(stream);
+    return stream;
+  };
+
+  const startCall = async (
+    options: { takeover?: boolean; forceVision?: VisionSource; reuseExistingVideo?: boolean } = {}
+  ) => {
     setStatusError('');
     setBusyConflict(false);
     setLiveState('connecting');
     setCaptionText('');
     draftAssistantRef.current = '';
 
+    // Synchronously unlock Web Audio inside the user's tap/click gesture for iOS Safari & Android Chrome.
+    const player = new OmniAudioPlayer(
+      (rms) => {
+        setOutputLevel(rms);
+        setIsSpeaking(rms > 0.04);
+      },
+      (settings.omniOutputVolume ?? 100) / 100
+    );
+    player.prime();
+    playerRef.current = player;
+
     const desiredVision: VisionSource =
-      options.forceVision ?? (settings.omniVisionEnabled ? 'camera' : visionSource);
+      options.forceVision ??
+      (visionSource !== 'off' ? visionSource : settings.omniVisionEnabled ? 'camera' : 'off');
     const modality: 'audio' | 'omni' = desiredVision === 'off' ? 'audio' : 'omni';
     activeModalityRef.current = modality;
-
-    const player = new OmniAudioPlayer((rms) => {
-      setOutputLevel(rms);
-      setIsSpeaking(rms > 0.04);
-    });
-    playerRef.current = player;
 
     const client = new OmniRealtimeClient({
       onSessionCreated: ({ chatId }) => {
@@ -199,8 +247,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         setCaptionText(draftAssistantRef.current);
         setIsThinking(false);
       },
-      onAudioDelta: (audioB64) => {
-        player.enqueueBase64Pcm(audioB64, 24_000);
+      onAudioDelta: (audioB64, sampleRate) => {
+        player.enqueueBase64Pcm(audioB64, sampleRate ?? 24_000);
         setIsThinking(false);
       },
       onListen: () => {
@@ -239,14 +287,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     clientRef.current = client;
 
     try {
-      if (desiredVision !== 'off') {
-        const videoCap = new OmniVideoCapture();
-        const stream = await videoCap.start(desiredVision, { facing, fps: settings.omniVideoFps });
-        videoRef.current = videoCap;
-        setVisionSource(desiredVision);
-        if (previewElRef.current && stream) {
-          previewElRef.current.srcObject = stream;
-        }
+      if (desiredVision !== 'off' && (!options.reuseExistingVideo || !videoRef.current)) {
+        await acquireVideo(desiredVision, facing);
       }
 
       const mic = new OmniAudioCapture({
@@ -264,7 +306,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       await mic.start();
       micRef.current = mic;
 
-      await client.connect({ mode: modality, chatId: activeChatId, takeover: options.takeover });
+      await client.connect({
+        mode: modality,
+        chatId: activeChatId,
+        takeover: options.takeover,
+        useTts: settings.omniUseTts ?? true
+      });
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Could not start live conversation.');
       client.disconnect();
@@ -282,15 +329,29 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
   const switchVision = async (nextSource: VisionSource, nextFacing = facing) => {
     setVisionMenuOpen(false);
+    setStatusError('');
     setFacing(nextFacing);
-    if (liveState === 'active') {
-      // Modality switch restarts the duplex session cleanly (audio vs omni require fixed init).
-      endCall('switch_vision');
-      setVisionSource(nextSource);
-      window.setTimeout(() => void startCall({ forceVision: nextSource }), 180);
+
+    // Call getUserMedia / getDisplayMedia directly inside the click/tap gesture (no setTimeout!)
+    // so mobile Safari and Chrome show the camera permission prompt reliably.
+    try {
+      await acquireVideo(nextSource, nextFacing);
+    } catch (err) {
+      setStatusError(
+        err instanceof Error
+          ? err.message
+          : 'Camera permission was denied or unavailable. Check browser site permissions.'
+      );
+      setVisionSource('off');
+      setVideoStream(null);
       return;
     }
-    setVisionSource(nextSource);
+
+    if (liveState === 'active') {
+      // Restart the session cleanly with the already-approved video stream (keeps gesture valid).
+      endCall('switch_vision', { keepVideo: nextSource !== 'off' });
+      void startCall({ forceVision: nextSource, reuseExistingVideo: nextSource !== 'off' });
+    }
   };
 
   const handleSendText = async (e: React.FormEvent) => {

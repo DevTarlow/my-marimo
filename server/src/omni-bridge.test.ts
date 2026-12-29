@@ -134,6 +134,30 @@ describe('omni-bridge protocol helpers', () => {
     assert.equal(sys.tools[0]?.name, 'jot_note');
   });
 
+  it('injects server-supplied reference voice WAV for plain duplex and FC modes', () => {
+    const plain = buildNormalizedSessionInit({
+      systemPrompt: 'You are Marimo.',
+      modality: 'audio',
+      fcEnabled: false,
+      refAudioBase64: 'UklGRmockwav'
+    });
+    assert.equal(plain.ref_audio_base64, 'UklGRmockwav');
+    assert.equal(plain.tts_ref_audio_base64, 'UklGRmockwav');
+
+    const fc = buildNormalizedSessionInit({
+      systemPrompt: 'You are Marimo.',
+      modality: 'omni',
+      fcEnabled: true,
+      refAudioBase64: 'UklGRmockwav'
+    });
+    assert.equal('ref_audio_base64' in fc, false);
+    assert.deepEqual(fc.tts_prompt_audio, {
+      source: 'base64',
+      format: 'wav',
+      data: 'UklGRmockwav'
+    });
+  });
+
   it('wraps FC upstream tool_result events into input.append envelopes', () => {
     const wrapped = wrapFcUpstreamEvent({
       type: 'input.tool_result',

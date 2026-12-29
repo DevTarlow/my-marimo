@@ -15,7 +15,8 @@ function float32ToBase64(samples: Float32Array): string {
 }
 
 function base64ToFloat32(b64: string): Float32Array {
-  const binary = atob(b64);
+  const clean = b64.includes(',') ? b64.split(',')[1] ?? '' : b64;
+  const binary = atob(clean);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
@@ -85,7 +86,11 @@ export class OmniAudioCapture {
         channelCount: 1
       }
     });
-    const ctx = new AudioContext();
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) throw new Error('Web Audio API is unavailable in this browser.');
+    const ctx = new Ctx();
     this.ctx = ctx;
     if (ctx.state === 'suspended') {
       await ctx.resume();
@@ -139,16 +144,50 @@ export class OmniAudioCapture {
 
 export class OmniAudioPlayer {
   private ctx: AudioContext | null = null;
+  private gainNode: GainNode | null = null;
+  private volume = 1;
   private nextStartTime = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
   private sampleRate = 24_000;
   private decayTimer: number | null = null;
 
-  constructor(private readonly onLevel?: (rms: number) => void) {}
+  constructor(private readonly onLevel?: (rms: number) => void, initialVolume = 1) {
+    this.volume = Math.max(0, Math.min(1, initialVolume));
+  }
+
+  setVolume(vol01: number): void {
+    this.volume = Math.max(0, Math.min(1, vol01));
+    if (this.gainNode) {
+      this.gainNode.gain.value = this.volume;
+    }
+  }
+
+  /**
+   * Call synchronously inside a click/tap handler so iOS Safari and mobile
+   * Chrome unlock audio playback before the WebSocket emits its first chunk.
+   */
+  prime(): void {
+    const ctx = this.ensureContext();
+    try {
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(this.gainNode ?? ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore autoplay restriction quirks
+    }
+  }
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
-      this.ctx = new AudioContext();
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new Ctx();
+      this.gainNode = this.ctx.createGain();
+      this.gainNode.gain.value = this.volume;
+      this.gainNode.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -173,7 +212,7 @@ export class OmniAudioPlayer {
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(ctx.destination);
+    src.connect(this.gainNode ?? ctx.destination);
 
     const now = ctx.currentTime;
     const startAt = Math.max(now + 0.02, this.nextStartTime);
@@ -216,6 +255,7 @@ export class OmniAudioPlayer {
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
+      this.gainNode = null;
     }
   }
 }

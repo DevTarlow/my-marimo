@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import {
   cancelModelDownload,
+  deleteVoiceFile,
   getEnvCheck,
   getLanStatus,
   getMcpState,
+  listVoices,
   refreshMcpState,
   revokeLanDevice,
   saveMcpState,
@@ -24,6 +26,7 @@ import {
   stopManagedRuntime,
   toggleLanMode,
   updateSettings,
+  uploadVoiceFile,
   type EnvCheckResult,
   type LanStatus,
   type McpConfig,
@@ -66,6 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [lan, setLan] = useState<LanStatus | null>(null);
   const [mcpConfig, setMcpConfig] = useState<McpConfig>({ servers: [] });
   const [mcpStatuses, setMcpStatuses] = useState<McpServerStatus[]>([]);
+  const [voices, setVoices] = useState<string[]>([]);
   const [busyMsg, setBusyMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
 
@@ -79,6 +83,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     void getEnvCheck().then(setEnv).catch(() => {});
     void getLanStatus().then(setLan).catch(() => {});
+    void listVoices().then((res) => setVoices(res.voices)).catch(() => {});
     void getMcpState()
       .then((res) => {
         setMcpConfig(res.config);
@@ -417,7 +422,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {tab === 'live' && (
               <div className="settings-section">
-                <h3>Live Audio &amp; Vision</h3>
+                <h3>Voice &amp; Speech</h3>
+                <label className="toggle-row">
+                  <div>
+                    <strong>Speak replies aloud</strong>
+                    <span className="muted-text">Turn off for silent live captions only.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.omniUseTts ?? true}
+                    onChange={(e) => void patch({ omniUseTts: e.target.checked })}
+                  />
+                </label>
+
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="st-vol">
+                    Voice output volume ({settings.omniOutputVolume ?? 100}%)
+                  </label>
+                  <input
+                    id="st-vol"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={settings.omniOutputVolume ?? 100}
+                    onChange={(e) => void patch({ omniOutputVolume: Number(e.target.value) })}
+                  />
+                </div>
+
+                {!isLanClient && (
+                  <div className="field-stack">
+                    <label className="field-label" htmlFor="st-voice">Reference voice (.wav)</label>
+                    <select
+                      id="st-voice"
+                      className="text-input"
+                      value={settings.omniVoiceFile || ''}
+                      onChange={(e) => void patch({ omniVoiceFile: e.target.value })}
+                    >
+                      <option value="">Default MiniCPM-o 5.5 voice</option>
+                      {voices.map((v) => (
+                        <option key={v} value={v}>{v}</option>
+                      ))}
+                    </select>
+                    <div className="inline-row">
+                      <label className="btn-secondary btn-sm">
+                        Upload .wav sample
+                        <input
+                          type="file"
+                          accept=".wav,audio/wav"
+                          hidden
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setErrMsg('');
+                            try {
+                              const up = await uploadVoiceFile(file);
+                              const refreshed = await listVoices();
+                              setVoices(refreshed.voices);
+                              await patch({ omniVoiceFile: up.filename });
+                            } catch (err) {
+                              setErrMsg(err instanceof Error ? err.message : 'Upload failed.');
+                            }
+                          }}
+                        />
+                      </label>
+                      {settings.omniVoiceFile && (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={async () => {
+                            await deleteVoiceFile(settings.omniVoiceFile);
+                            const refreshed = await listVoices();
+                            setVoices(refreshed.voices);
+                            await patch({ omniVoiceFile: '' });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <p className="muted-text">
+                      Custom voice cloning works in <strong>External Engine</strong> (direct <code>:19095</code>) or <strong>Managed Local</strong> mode. External Python gateways (<code>:8066</code>) ignore custom voice clips and always use the built-in voice.
+                    </p>
+                  </div>
+                )}
+
+                <h3>Vision</h3>
                 <label className="field-label" htmlFor="st-fps">Video frame rate</label>
                 <div className="segmented">
                   {([0.5, 1, 2] as const).map((fps) => (

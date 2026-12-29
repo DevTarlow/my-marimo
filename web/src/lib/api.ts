@@ -56,6 +56,9 @@ export interface PublicAppSettings {
   omniFcEnabled: boolean;
   omniVisionEnabled: boolean;
   omniVideoFps: OmniVideoFps;
+  omniUseTts: boolean;
+  omniOutputVolume: number;
+  omniVoiceFile: string;
   omniMoeCpuLayers: number | null;
   omniContextSize: number;
   managedEnginePort: number;
@@ -425,6 +428,26 @@ export const undoReflection = (previousMemoryContent?: string, previousVoiceCont
 
 export const getMcpState = () =>
   requestJson<{ config: McpConfig; statuses: McpServerStatus[] }>('/api/mcp');
+export const listVoices = () => requestJson<{ voices: string[] }>('/api/voices');
+export async function uploadVoiceFile(file: File): Promise<{ ok: boolean; filename: string; sizeBytes: number }> {
+  const buf = await file.arrayBuffer();
+  const resp = await fetch(`${getApiBase()}/api/voices`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'audio/wav',
+      'X-Voice-Filename': file.name
+    },
+    body: buf
+  });
+  if (!resp.ok) {
+    const body = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `Upload failed (${resp.status})`);
+  }
+  return resp.json() as Promise<{ ok: boolean; filename: string; sizeBytes: number }>;
+}
+export const deleteVoiceFile = (name: string) =>
+  requestJson<{ ok: boolean }>(`/api/voices/${encodeURIComponent(name)}`, { method: 'DELETE' });
 export const saveMcpState = (config: McpConfig) =>
   requestJson<{ config: McpConfig; statuses: McpServerStatus[] }>('/api/mcp', {
     method: 'PUT',
