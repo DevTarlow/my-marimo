@@ -183,46 +183,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 className={`tab-btn${tab === 'runtime' ? ' active' : ''}`}
+                aria-current={tab === 'runtime' ? 'page' : undefined}
                 onClick={() => setTab('runtime')}
               >
-                Backend &amp; Models
+                Connection
               </button>
             )}
             <button
               type="button"
               className={`tab-btn${tab === 'live' ? ' active' : ''}`}
+              aria-current={tab === 'live' ? 'page' : undefined}
               onClick={() => setTab('live')}
             >
-              Audio &amp; Video
+              Voice &amp; Camera
             </button>
             {!isLanClient && (
               <button
                 type="button"
                 className={`tab-btn${tab === 'lan' ? ' active' : ''}`}
+                aria-current={tab === 'lan' ? 'page' : undefined}
                 onClick={() => setTab('lan')}
               >
-                Phone / LAN
+                Phone Access
               </button>
             )}
             <button
               type="button"
               className={`tab-btn${tab === 'memory' ? ' active' : ''}`}
+              aria-current={tab === 'memory' ? 'page' : undefined}
               onClick={() => setTab('memory')}
             >
-              Memory &amp; Alerts
+              Memory &amp; Reminders
             </button>
             {!isLanClient && (
               <button
                 type="button"
                 className={`tab-btn${tab === 'mcp' ? ' active' : ''}`}
+                aria-current={tab === 'mcp' ? 'page' : undefined}
                 onClick={() => setTab('mcp')}
               >
-                MCP Tools
+                Connected Tools
               </button>
             )}
             <button
               type="button"
               className={`tab-btn${tab === 'appearance' ? ' active' : ''}`}
+              aria-current={tab === 'appearance' ? 'page' : undefined}
               onClick={() => setTab('appearance')}
             >
               Appearance
@@ -230,7 +236,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </nav>
 
           <div className="settings-content">
-            {errMsg && <p className="form-error">{errMsg}</p>}
+            {errMsg && <p className="form-error" role="alert">{errMsg}</p>}
             {busyMsg && <p className="inline-note">{busyMsg}</p>}
 
             {tab === 'runtime' && !isLanClient && (
@@ -389,36 +395,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="inline-grid-2">
-                      <div>
-                        <label className="field-label" htmlFor="st-ncmoe">MoE CPU layers (-ncmoe)</label>
-                        <input
-                          id="st-ncmoe"
-                          type="number"
-                          min={0}
-                          max={64}
-                          className="text-input"
-                          placeholder={String(env?.hardware.recommendedMoeCpuLayers ?? 35)}
-                          defaultValue={settings.omniMoeCpuLayers ?? ''}
-                          onBlur={(e) => {
-                            const raw = e.target.value.trim();
-                            void patch({ omniMoeCpuLayers: raw === '' ? null : Number(raw) });
-                          }}
-                        />
+                    <details className="advanced-details">
+                      <summary>Advanced engine settings</summary>
+                      <div className="inline-grid-2">
+                        <div>
+                          <label className="field-label" htmlFor="st-ncmoe">CPU memory offload (-ncmoe)</label>
+                          <input
+                            id="st-ncmoe"
+                            type="number"
+                            min={0}
+                            max={64}
+                            className="text-input"
+                            placeholder={String(env?.hardware.recommendedMoeCpuLayers ?? 35)}
+                            defaultValue={settings.omniMoeCpuLayers ?? ''}
+                            onBlur={(e) => {
+                              const raw = e.target.value.trim();
+                              void patch({ omniMoeCpuLayers: raw === '' ? null : Number(raw) });
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label className="field-label" htmlFor="st-port">Local server port</label>
+                          <input
+                            id="st-port"
+                            type="number"
+                            min={1024}
+                            max={65535}
+                            className="text-input"
+                            defaultValue={settings.managedEnginePort}
+                            onBlur={(e) => void patch({ managedEnginePort: Number(e.target.value) })}
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="field-label" htmlFor="st-port">Managed engine port</label>
-                        <input
-                          id="st-port"
-                          type="number"
-                          min={1024}
-                          max={65535}
-                          className="text-input"
-                          defaultValue={settings.managedEnginePort}
-                          onBlur={(e) => void patch({ managedEnginePort: Number(e.target.value) })}
-                        />
-                      </div>
-                    </div>
+                    </details>
                   </div>
                 )}
               </div>
@@ -557,14 +566,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                <h3>Vision</h3>
+                <h3>Camera &amp; Screen</h3>
                 <p className="muted-text">
-                  Captures 1 frame per 1-second audio unit to stay in sync with MiniCPM-o 5.5.
+                  Shares a snapshot every second so Marimo can see what you&apos;re looking at.
                 </p>
 
                 <label className="toggle-row">
                   <div>
-                    <strong>Enable live vision by default</strong>
+                    <strong>Turn on camera by default</strong>
                     <span className="muted-text">Start new calls with camera enabled instead of voice-only.</span>
                   </div>
                   <input
@@ -576,9 +585,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <label className="toggle-row">
                   <div>
-                    <strong>Function calling (experimental)</strong>
+                    <strong>Let Marimo use tools (beta)</strong>
                     <span className="muted-text">
-                      Off by default. Exposes built-in and active MCP tools in both live voice calls and typed text chat. May stutter speech on 12 GB cards or laptops.
+                      Allows Marimo to check reminders, notes, and connected apps while talking. Best on faster GPUs or hosted servers.
                     </span>
                   </div>
                   <input
@@ -592,15 +601,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {tab === 'lan' && !isLanClient && (
               <div className="settings-section">
-                <h3>Phone / Local Network (HTTPS)</h3>
+                <h3>Use on your phone</h3>
                 <p className="muted-text">
-                  Opens a self-signed HTTPS listener so your phone can use microphone and camera on the same Wi-Fi network.
+                  Lets your phone connect securely on the same Wi-Fi network so you can use its mic and camera.
                 </p>
 
                 <label className="toggle-row">
                   <div>
-                    <strong>Enable LAN HTTPS access</strong>
-                    <span className="muted-text">Port {settings.lanPort} · requires 6-digit PIN pairing</span>
+                    <strong>Allow phone connection on this Wi-Fi</strong>
+                    <span className="muted-text">Protected with a one-time 6-digit code</span>
                   </div>
                   <input
                     type="checkbox"
@@ -692,7 +701,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <label className="toggle-row">
                   <div>
                     <strong>Reminder alerts</strong>
-                    <span className="muted-text">Notify when scheduled @YYYY-MM-DD HH:MM reminders are due.</span>
+                    <span className="muted-text">Notify when a scheduled reminder is due.</span>
                   </div>
                   <input
                     type="checkbox"
@@ -718,7 +727,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'mcp' && !isLanClient && (
               <div className="settings-section">
                 <div className="section-head">
-                  <h3>MCP Servers</h3>
+                  <h3>Connected Tools</h3>
                   <button
                     type="button"
                     className="btn-secondary"
@@ -732,10 +741,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
                 <p className="muted-text">
-                  Edit <code>data/mcp.json</code> or toggle servers below. Active MCP tools are exposed in live calls and typed text chat when <strong>Function calling</strong> is enabled.
+                  Toggle connected tool servers below. Active tools are available when <strong>Let Marimo use tools</strong> is enabled in Voice &amp; Camera.
                 </p>
+                <details className="advanced-details">
+                  <summary>Advanced setup (MCP config)</summary>
+                  <p className="muted-text">
+                    Configure Model Context Protocol servers in <code>data/mcp.json</code>, then press Refresh.
+                  </p>
+                </details>
                 {mcpStatuses.length === 0 ? (
-                  <p className="muted-text">No MCP servers configured yet.</p>
+                  <p className="muted-text">No connected tools configured yet.</p>
                 ) : (
                   <div className="device-list">
                     {mcpStatuses.map((s) => (
@@ -750,6 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                         <input
                           type="checkbox"
+                          aria-label={`Enable ${s.name}`}
                           checked={s.enabled}
                           onChange={async (e) => {
                             const nextServers = mcpConfig.servers.map((srv) =>

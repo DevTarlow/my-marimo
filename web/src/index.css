@@ -2,6 +2,7 @@
 
 :root,
 [data-theme='light'] {
+  color-scheme: light;
   --bg-top: #f2f5ee;
   --bg-mid: #e6ede0;
   --bg-bottom: #d8e3d1;
@@ -24,9 +25,11 @@
   --amber: #b37a1d;
   --shadow-soft: 0 18px 48px rgba(32, 56, 37, 0.11);
   --shadow-pill: 0 8px 26px rgba(32, 56, 37, 0.1);
+  accent-color: var(--accent);
 }
 
 [data-theme='dark-moss'] {
+  color-scheme: dark;
   --bg-top: #0d1611;
   --bg-mid: #122018;
   --bg-bottom: #0b1410;
@@ -49,6 +52,7 @@
   --amber: #e2b45a;
   --shadow-soft: 0 22px 58px rgba(0, 0, 0, 0.42);
   --shadow-pill: 0 10px 30px rgba(0, 0, 0, 0.38);
+  accent-color: var(--accent);
 }
 
 *,
@@ -72,9 +76,15 @@ body,
 
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
   color: inherit;
+}
+
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
 }
 
 code {
@@ -419,6 +429,31 @@ code {
 .moss-orb--sleepy .moss-orb__vessel {
   filter: saturate(0.55) brightness(0.92);
   opacity: 0.82;
+}
+
+.moss-orb--muted .moss-orb__vessel {
+  filter: saturate(0.35) brightness(0.94);
+  border-color: var(--danger);
+}
+
+.moss-orb--muted .moss-orb__glow {
+  background: radial-gradient(circle, var(--danger-bg) 0%, transparent 68%);
+}
+
+.moss-orb__mute-badge {
+  position: absolute;
+  bottom: 8%;
+  right: 8%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  border: 2px solid var(--surface-strong);
+  box-shadow: var(--shadow-pill);
 }
 
 .moss-orb--thinking .moss-orb__vessel {
@@ -821,7 +856,6 @@ code {
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-strong);
-  outline: none;
 }
 
 .composer-input:focus {
@@ -1255,7 +1289,25 @@ code {
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
-  outline: none;
+}
+
+.advanced-details {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.advanced-details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.advanced-details[open] summary {
+  margin-bottom: 10px;
+  color: var(--ink);
 }
 
 .code-textarea {

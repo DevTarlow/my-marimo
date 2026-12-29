@@ -64,6 +64,15 @@ export const App: React.FC = () => {
   useEffect(() => {
     const theme = settings?.theme ?? 'light';
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('marimo-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark-moss' ? '#0d1611' : '#f2f5ee');
+    }
   }, [settings?.theme]);
 
   // Light polling for omni health & due reminders (silent chime during live calls).

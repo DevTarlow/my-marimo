@@ -70,7 +70,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             <img src="/marimo-logo.png" alt="" className="mini-mark" />
             <div>
               <h2>Set up My Marimo</h2>
-              <p className="muted-text">Step {step} of 3 · MiniCPM-o 5.5 omni assistant</p>
+              <p className="muted-text">Step {step} of 3</p>
             </div>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close setup">
@@ -133,8 +133,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 onClick={() => setMode('external-gateway')}
               >
                 <Radio size={18} />
-                <strong>Realtime Gateway / API</strong>
-                <span>Use an existing <code>ws://.../v1/realtime</code> (e.g., <code>:8066</code>) or hosted API.</span>
+                <strong>Connect to a cloud or local server</strong>
+                <span>Use an existing realtime gateway or hosted API.</span>
               </button>
               <button
                 type="button"
@@ -142,8 +142,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 onClick={() => setMode('external-engine')}
               >
                 <Server size={18} />
-                <strong>External llama-omni-server</strong>
-                <span>Connect directly to an already-running engine (e.g., <code>http://127.0.0.1:19095</code>).</span>
+                <strong>Use an already-running engine</strong>
+                <span>Connect directly to a running local engine server.</span>
               </button>
               <button
                 type="button"
@@ -151,8 +151,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 onClick={() => setMode('managed')}
               >
                 <HardDrive size={18} />
-                <strong>Managed Local Runtime</strong>
-                <span>Let Marimo download the 23 GB model pack and launch <code>llama-omni-server</code>.</span>
+                <strong>Run privately on this computer</strong>
+                <span>Let Marimo download the model files (23 GB) and start the local engine.</span>
               </button>
             </div>
 
@@ -193,7 +193,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
             {mode === 'managed' && (
               <p className="inline-note">
-                After finishing setup, open <strong>Settings → Runtime &amp; Model Pack</strong> to download any missing GGUF files and start the local engine (or run <code>npm run fetch:omni</code> if <code>llama-omni-server</code> is not yet installed).
+                After finishing setup, open <strong>Settings → Connection</strong> to download any missing model files and start the local engine.
               </p>
             )}
           </div>
@@ -206,12 +206,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <div>
                 <strong>Ready for your first conversation</strong>
                 <p className="muted-text">
-                  Tap the moss ball or press <strong>Talk</strong> to begin a live session. You can interrupt naturally at any time, switch on camera/screen, or open <strong>Settings → Phone / LAN Access</strong> to pair your phone.
+                  Tap the moss ball or press <strong>Talk</strong> to begin. You can turn on your camera or screen anytime, or open <strong>Settings → Phone Access</strong> to pair your phone.
                 </p>
               </div>
             </div>
             <p className="inline-note">
-              Function calling stays <strong>off by default</strong> for smooth real-time speech on consumer GPUs. Turn it on later under <strong>Settings → Live Audio &amp; Video</strong> if your backend has headroom.
+              Tool calling stays <strong>off by default</strong> for smooth real-time speech. Turn it on later under <strong>Settings → Voice &amp; Camera</strong> if your setup has headroom.
             </p>
           </div>
         )}

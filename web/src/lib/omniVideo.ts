@@ -32,7 +32,10 @@ export class OmniVideoCapture {
     return this.source === 'camera' && this.facing === 'user';
   }
 
-  async start(source: VisionSource, options: { facing?: CameraFacing } = {}): Promise<MediaStream | null> {
+  async start(
+    source: VisionSource,
+    options: { facing?: CameraFacing; onEnded?: () => void } = {}
+  ): Promise<MediaStream | null> {
     this.stop();
     if (source === 'off') return null;
 
@@ -76,6 +79,19 @@ export class OmniVideoCapture {
     }
 
     this.stream = stream;
+    if (options.onEnded) {
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener(
+          'ended',
+          () => {
+            if (this.stream === stream) {
+              options.onEnded?.();
+            }
+          },
+          { once: true }
+        );
+      }
+    }
     const video = document.createElement('video');
     video.srcObject = stream;
     video.muted = true;

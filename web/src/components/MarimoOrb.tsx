@@ -1,9 +1,11 @@
 import React from 'react';
+import { MicOff } from 'lucide-react';
 
 export type MarimoOrbState =
   | 'idle'
   | 'connecting'
   | 'listening'
+  | 'muted'
   | 'speaking'
   | 'thinking'
   | 'sleepy';
@@ -37,12 +39,13 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
   const label =
     ariaLabel ??
     {
-      idle: 'Marimo is resting in calm water',
-      connecting: 'Marimo is connecting',
-      listening: 'Marimo is listening',
-      speaking: 'Marimo is speaking',
+      idle: 'Marimo is resting. Tap to start talking.',
+      connecting: 'Connecting to Marimo',
+      listening: 'Marimo is listening. Tap to mute.',
+      muted: 'Microphone is muted. Tap to unmute.',
+      speaking: 'Marimo is speaking. Tap to mute.',
       thinking: 'Marimo is thinking',
-      sleepy: 'Marimo is offline'
+      sleepy: 'Not connected yet. Tap to open Settings.'
     }[state];
 
   return (
@@ -70,6 +73,11 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
       <span className="moss-orb__bubble moss-orb__bubble--a" aria-hidden="true" />
       <span className="moss-orb__bubble moss-orb__bubble--b" aria-hidden="true" />
       <span className="moss-orb__bubble moss-orb__bubble--c" aria-hidden="true" />
+      {state === 'muted' && (
+        <span className="moss-orb__mute-badge" aria-hidden="true">
+          <MicOff size={18} />
+        </span>
+      )}
       {hasDue && <span className="moss-orb__due-dot" aria-hidden="true" />}
     </button>
   );

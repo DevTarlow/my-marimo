@@ -24,6 +24,21 @@ export function todayNotePath(): string {
   return `notes/${y}-${m}-${d}.md`;
 }
 
+function friendlyMemoryLabel(file: MemoryFileEntry): string {
+  switch (file.path) {
+    case 'SOUL.md':
+      return 'Personality';
+    case 'MEMORY.md':
+      return 'Pinned Facts';
+    case 'VOICE.md':
+      return 'Voice Style';
+    case 'REMINDERS.md':
+      return 'Reminders';
+    default:
+      return file.label;
+  }
+}
+
 export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   open,
   initialPath = 'MEMORY.md',
@@ -214,7 +229,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
     <div className="overlay" onClick={onClose}>
       <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
-          <h3>Markdown Memory</h3>
+          <h3>Memory &amp; Notes</h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close memory drawer">
             <X size={16} />
           </button>
@@ -229,7 +244,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 className={`pill-btn ${activePath === f.path ? 'active' : ''}`}
                 onClick={() => handleSelect(f.path)}
               >
-                {f.label}
+                {friendlyMemoryLabel(f)}
               </button>
             ))}
             <button
@@ -238,12 +253,12 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               onClick={handleOpenToday}
               title="Open or create today's daily note"
             >
-              <CalendarPlus size={12} />
+              <CalendarPlus size={12} aria-hidden="true" />
               Today
             </button>
           </div>
 
-          {error && <div className="inline-error">{error}</div>}
+          {error && <div className="inline-error" role="alert">{error}</div>}
           {diskChanged && (
             <div className="inline-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span>Updated by My Marimo on disk while you had unsaved edits.</span>
@@ -259,7 +274,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
 
           <div className="field-group" style={{ flex: 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <label>{activePath}</label>
+              <label htmlFor="memory-editor-textarea">{activePath}</label>
               {activePath === 'SOUL.md' && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   {confirmRestoreSoul && (
@@ -307,7 +322,13 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 </button>
               )}
             </div>
+            {activePath === 'REMINDERS.md' && (
+              <p className="muted-note">
+                Tip: Add <code>@YYYY-MM-DD HH:MM</code> to a task line to schedule a reminder alert.
+              </p>
+            )}
             <textarea
+              id="memory-editor-textarea"
               className="code-textarea"
               value={content}
               disabled={loading}

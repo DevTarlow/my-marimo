@@ -256,6 +256,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     clientRef.current = null;
     stopAllMedia({ keepVideo: options.keepVideo });
     setLiveState('idle');
+    setMuted(false);
     if (!options.keepVideo) {
       setVisionSource('off');
     }
@@ -279,7 +280,18 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       return null;
     }
     const videoCap = new OmniVideoCapture();
-    const stream = await videoCap.start(source, { facing: nextFacing });
+    const stream = await videoCap.start(source, {
+      facing: nextFacing,
+      onEnded: () => {
+        // User stopped screen share or camera disconnected externally.
+        stopVideoOnly();
+        setVisionSource('off');
+        if (activeModalityRef.current === 'omni') {
+          activeModalityRef.current = 'audio';
+          endCall('video_ended');
+        }
+      }
+    });
     videoRef.current = videoCap;
     setVisionSource(source);
     setVideoStream(stream);
@@ -409,10 +421,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         }
         stopAllMedia();
         setLiveState('idle');
+        setMuted(false);
       },
       onClosed: (_reason, chatId) => {
         stopAllMedia();
         setLiveState('idle');
+        setMuted(false);
         if (chatId) setActiveChatId(chatId);
         void refreshSessions();
         onRefreshStatus();
@@ -585,14 +599,16 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         : isSpeaking
           ? 'speaking'
           : liveState === 'active'
-            ? 'listening'
+            ? muted
+              ? 'muted'
+              : 'listening'
             : connected
               ? 'idle'
               : 'sleepy';
 
   const statusHeadline: React.ReactNode =
     liveState === 'connecting'
-      ? 'Opening channel…'
+      ? 'Connecting…'
       : isSpeaking
         ? 'Speaking'
         : isThinking
@@ -612,7 +628,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               : 'Listening'
             : connected
               ? 'Ready to talk'
-              : 'Model offline';
+              : 'Not connected yet';
 
   return (
     <div className="pond-shell">
@@ -623,7 +639,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         <div className="brand-pill">
           <span className={`conn-dot${connected ? ' is-on' : ''}`} aria-hidden="true" />
           <strong>My Marimo</strong>
-          <span className="brand-model">o 5.5</span>
         </div>
 
         <div className="top-actions">
@@ -740,8 +755,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                 hasDue={dueReminders.length > 0}
                 size={composerOpen ? 148 : 216}
                 onClick={() => {
-                  if (liveState === 'idle') void startCall();
-                  else if (liveState === 'active') handleToggleMute();
+                  if (liveState === 'idle') {
+                    if (connected) void startCall();
+                    else onOpenSettings();
+                  } else if (liveState === 'active') {
+                    handleToggleMute();
+                  }
                 }}
               />
             </div>
@@ -749,10 +768,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               <h1>{statusHeadline}</h1>
               <p className="presence-sub">
                 {liveState === 'active'
-                  ? 'Speak naturally anytime — interrupt whenever you like.'
+                  ? muted
+                    ? 'Tap the moss ball or mic button to unmute.'
+                    : 'Speak naturally anytime — interrupt whenever you like.'
                   : connected
-                    ? 'Tap the moss ball or start a live voice or vision session.'
-                    : omniStatus?.error || 'Start MiniCPM-o 5.5 or check Settings to connect.'}
+                    ? 'Tap the moss ball or press Talk to start a conversation.'
+                    : omniStatus?.error || 'Connect your AI engine in Settings to start talking.'}
               </p>
             </div>
           </div>
@@ -812,7 +833,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                     onRefreshStatus();
                   }}
                 >
-                  Release lock
+                  End other session
                 </button>
               )}
             </div>
@@ -820,7 +841,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         )}
 
         {statusError && (
-          <div className="inline-alert is-error">
+          <div className="inline-alert is-error" role="alert">
             <span>{statusError}</span>
             <button type="button" className="btn-ghost btn-sm" onClick={() => setStatusError('')}>
               Dismiss
@@ -900,7 +921,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             <div className="transcript-list">
               {messages.length === 0 ? (
                 <p className="muted-text empty-note">
-                  Type a note below or start a live voice call — everything stays in your local <code>data/chats/</code>.
+                  Type a message below or tap Talk. Conversations stay saved on this device.
                 </p>
               ) : (
                 messages.map((m) => (
@@ -915,9 +936,10 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             <form className="composer-form" onSubmit={handleSendText}>
               <input
                 className="composer-input"
+                aria-label="Message Marimo"
                 placeholder={
                   liveState === 'active'
-                    ? 'End live voice to send a typed turn'
+                    ? 'End the voice call to type a message'
                     : 'Message Marimo…'
                 }
                 value={draftText}
@@ -945,6 +967,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             className={`dock-btn${showCaptions ? ' is-active' : ''}`}
             onClick={() => setShowCaptions((v) => !v)}
             aria-label="Toggle live captions"
+            aria-pressed={showCaptions}
             title="Live captions"
           >
             <Captions size={19} />
@@ -956,6 +979,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               className={`dock-btn${visionSource !== 'off' ? ' is-active' : ''}`}
               onClick={() => setVisionMenuOpen((v) => !v)}
               aria-label="Camera and screen options"
+              aria-expanded={visionMenuOpen}
               title="Camera / screen"
             >
               {visionSource === 'screen' ? <MonitorUp size={19} /> : <Camera size={19} />}
@@ -987,7 +1011,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               <PhoneOff size={18} />
               <span>End</span>
             </button>
-          ) : (
+          ) : connected ? (
             <button
               type="button"
               className="dock-primary"
@@ -996,6 +1020,15 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               <Phone size={18} />
               <span>Talk</span>
             </button>
+          ) : (
+            <button
+              type="button"
+              className="dock-primary"
+              onClick={onOpenSettings}
+            >
+              <Settings size={18} />
+              <span>Connect</span>
+            </button>
           )}
 
           <button
@@ -1003,6 +1036,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             className={`dock-btn${muted ? ' is-muted' : ''}`}
             onClick={handleToggleMute}
             aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+            aria-pressed={muted}
             title={muted ? 'Unmute' : 'Mute'}
           >
             {muted ? <MicOff size={19} /> : <Mic size={19} />}
@@ -1013,6 +1047,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             className={`dock-btn${composerOpen ? ' is-active' : ''}`}
             onClick={() => setComposerOpen((v) => !v)}
             aria-label="Toggle typed chat and transcript"
+            aria-pressed={composerOpen}
             title="Type / Transcript"
           >
             <MessageSquare size={19} />
@@ -1037,6 +1072,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             </div>
             <input
               className="text-input search-input"
+              aria-label="Search saved conversations"
               placeholder="Search saved conversations…"
               value={searchQuery}
               onChange={(e) => {
@@ -1092,11 +1128,11 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             </div>
             <div className="modal-body">
               <ul className="help-list">
-                <li><strong>Natural interruption:</strong> Speak while Marimo is talking and playback stops immediately.</li>
-                <li><strong>Vision:</strong> Turn on your front/rear camera or share your screen so Marimo can see what you are looking at.</li>
-                <li><strong>Phone access:</strong> Enable <strong>Settings → Phone / LAN</strong> on your host PC to open My Marimo over HTTPS on your phone.</li>
-                <li><strong>Memory:</strong> Edit <code>SOUL.md</code>, <code>MEMORY.md</code>, <code>VOICE.md</code>, and <code>REMINDERS.md</code> anytime in the Memory drawer.</li>
-                <li><strong>One live call at a time:</strong> Local <code>llama-omni-server</code> supports a single active duplex session. Use <em>Take over here</em> if you switch devices.</li>
+                <li><strong>Natural conversation:</strong> Speak anytime while Marimo is listening or wrapping up a reply.</li>
+                <li><strong>Vision:</strong> Turn on your front or rear camera, or share your screen so Marimo can see what you are looking at.</li>
+                <li><strong>Phone access:</strong> Enable <strong>Settings → Phone Access</strong> on your computer to open My Marimo over Wi-Fi on your phone.</li>
+                <li><strong>Memory:</strong> Edit your personality, pinned facts, voice style, and reminders anytime in the Memory drawer.</li>
+                <li><strong>One live call at a time:</strong> Local engines support one active voice session at a time. Use <em>Take over here</em> if you switch devices.</li>
               </ul>
               <button type="button" className="btn-secondary" onClick={onRefreshStatus}>
                 <RefreshCw size={14} /> Recheck connection

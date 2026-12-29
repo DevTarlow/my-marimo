@@ -35,11 +35,11 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired }) => {
         </div>
         <h1>Pair with My Marimo</h1>
         <p className="muted-text">
-          Enter the 6-digit PIN shown under <strong>Settings → Phone / LAN Access</strong> on your host computer.
+          Enter the 6-digit code shown in <strong>Settings → Phone Access</strong> on your computer.
         </p>
 
         <label className="field-label" htmlFor="pair-pin">
-          <Lock size={14} /> Pairing PIN
+          <Lock size={14} aria-hidden="true" /> Pairing code
         </label>
         <input
           id="pair-pin"
@@ -64,7 +64,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired }) => {
           onChange={(e) => setDeviceName(e.target.value)}
         />
 
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
 
         <button
           type="submit"
