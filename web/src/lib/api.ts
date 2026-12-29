@@ -288,11 +288,13 @@ export interface McpToolInfo {
 export interface McpServerStatus {
   id: string;
   name: string;
-  connected: boolean;
   enabled: boolean;
-  toolCount: number;
-  tools: McpToolInfo[];
+  requireConfirm: boolean;
+  transport: 'stdio' | 'http';
+  connected: boolean;
+  instructions?: string;
   error?: string;
+  tools: McpToolInfo[];
 }
 
 export interface McpConfig {

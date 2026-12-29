@@ -743,7 +743,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div>
                           <strong>{s.name}</strong>
                           <span className="muted-text">
-                            {s.connected ? `${s.toolCount} tools` : s.error || 'Disconnected'}
+                            {s.connected
+                              ? `${s.tools.length} ${s.tools.length === 1 ? 'tool' : 'tools'}`
+                              : s.error || 'Disconnected'}
                           </span>
                         </div>
                         <input
