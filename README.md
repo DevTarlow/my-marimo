@@ -4,7 +4,7 @@
 
 # My Marimo (MiniCPM-o 5.5 Edition) v0.5
 
-> **Note:** This project is under active development and evolving rapidly. Building in public.
+> **Note:** This project is under active development and evolving rapidly. Building in public — expect lots of bugs right now while I build things out.
 
 A calm, local-first **omni assistant** built for **OpenBMB `MiniCPM-o 5.5`** — able to **listen, see, and speak in real time** (with natural interruption, camera/screen vision, and live captions) while keeping all memory in plain Markdown files you own. Runs from a single URL across desktop browsers, installed PWAs, and phones on your local network.
 
