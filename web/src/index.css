@@ -7,6 +7,7 @@
   --bg-bottom: #d8e3d1;
   --surface: rgba(255, 255, 252, 0.78);
   --surface-strong: rgba(255, 255, 252, 0.94);
+  --bubble-bg: rgba(253, 254, 251, 0.98);
   --surface-soft: rgba(61, 107, 78, 0.08);
   --border: rgba(38, 66, 46, 0.13);
   --border-strong: rgba(38, 66, 46, 0.24);
@@ -31,6 +32,7 @@
   --bg-bottom: #0b1410;
   --surface: rgba(22, 36, 27, 0.78);
   --surface-strong: rgba(22, 36, 27, 0.95);
+  --bubble-bg: rgba(22, 36, 27, 0.98);
   --surface-soft: rgba(132, 184, 126, 0.11);
   --border: rgba(164, 206, 158, 0.14);
   --border-strong: rgba(164, 206, 158, 0.28);
@@ -229,9 +231,15 @@ code {
 }
 
 .whisper-pill {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100% - 32px);
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -241,6 +249,14 @@ code {
   font-weight: 500;
   cursor: pointer;
   box-shadow: var(--shadow-pill);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pond-stage.has-drawer .whisper-pill {
+  position: static;
+  transform: none;
 }
 
 .presence-wrap {
@@ -259,6 +275,13 @@ code {
   align-items: center;
   gap: 16px;
   text-align: center;
+}
+
+.orb-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .presence-meta h1 {
@@ -507,23 +530,96 @@ code {
   cursor: pointer;
 }
 
-/* ── Caption Ribbon & Alerts ─────────────────────────────────────────────── */
+/* ── Speech Bubble Above Orb & Alerts ────────────────────────────────────── */
 
-.caption-ribbon {
-  max-width: 620px;
-  padding: 12px 18px;
-  border-radius: 18px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-pill);
-  text-align: center;
+.speech-bubble {
+  position: absolute;
+  bottom: calc(100% + 18px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: max-content;
+  min-width: 96px;
+  max-width: min(460px, calc(100vw - 40px));
+  border-radius: 22px;
+  background: var(--bubble-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-soft);
+  text-align: left;
   font-size: 0.98rem;
-  line-height: 1.48;
+  line-height: 1.5;
+  transform-origin: center bottom;
+  transition: opacity 0.8s ease;
+  animation: bubblePop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.caption-ribbon p {
+.speech-bubble--streaming,
+.speech-bubble--recent {
+  opacity: 1;
+}
+
+.speech-bubble--dimmed {
+  opacity: 0.68;
+}
+
+.speech-bubble--dimmed:hover,
+.speech-bubble--dimmed:focus-within {
+  opacity: 1;
+  transition-duration: 0.2s;
+}
+
+.speech-bubble__scroll {
+  max-height: clamp(104px, calc(50dvh - 190px), 230px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 12px 17px;
+  border-radius: 22px;
+}
+
+.pond-stage.has-whisper .speech-bubble__scroll {
+  max-height: clamp(84px, calc(50dvh - 232px), 196px);
+}
+
+.speech-bubble.has-overflow-top .speech-bubble__scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 100%);
+}
+
+.speech-bubble p {
   margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.speech-bubble__tail {
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgba(18, 34, 22, 0.08));
+}
+
+.speech-bubble__tail-fill {
+  fill: var(--bubble-bg);
+}
+
+.speech-bubble__tail-stroke {
+  stroke: var(--border-strong);
+}
+
+@keyframes bubblePop {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.97;
+  }
+  to {
+    translate: 0 0;
+    scale: 1;
+  }
 }
 
 .inline-alert,
@@ -1466,13 +1562,29 @@ code {
   .vision-pip {
     width: 180px;
   }
+
+  .speech-bubble {
+    max-width: calc(100vw - 28px);
+    font-size: 0.94rem;
+    line-height: 1.46;
+  }
+
+  .speech-bubble__scroll {
+    max-height: clamp(88px, calc(50dvh - 180px), 175px);
+    padding: 10px 15px;
+  }
+
+  .pond-stage.has-whisper .speech-bubble__scroll {
+    max-height: clamp(76px, calc(50dvh - 216px), 148px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pond-caustics,
   .moss-orb__vessel,
   .moss-orb__bubble,
-  .moss-orb__ripple {
+  .moss-orb__ripple,
+  .speech-bubble {
     animation: none !important;
   }
 }

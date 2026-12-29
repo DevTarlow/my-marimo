@@ -56,6 +56,21 @@ interface LiveStageProps {
   onReflectionDone: (outcome: ReflectionOutcome) => void;
 }
 
+const CAPTION_HOLD_MS = 12_000;
+const CAPTION_JOIN_WINDOW_MS = 3_500;
+const CAPTION_JOIN_MAX_CHARS = 420;
+
+type CaptionPhase = 'streaming' | 'recent' | 'dimmed';
+
+function joinCaptionSegments(prev: string, next: string): string {
+  if (!prev) return next;
+  if (!next) return prev;
+  if (/\s$/.test(prev) || /^[\s,.;:!?'"’”)\]]/.test(next)) {
+    return `${prev}${next}`;
+  }
+  return `${prev} ${next}`;
+}
+
 export const LiveStage: React.FC<LiveStageProps> = ({
   settings,
   omniStatus,
@@ -76,6 +91,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [visionMenuOpen, setVisionMenuOpen] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
   const [captionText, setCaptionText] = useState('');
+  const [captionPhase, setCaptionPhase] = useState<CaptionPhase>('recent');
+  const [captionTurnKey, setCaptionTurnKey] = useState(0);
+  const [captionOverflowTop, setCaptionOverflowTop] = useState(false);
   const [inputLevel, setInputLevel] = useState(0);
   const [outputLevel, setOutputLevel] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -103,6 +121,33 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const previewElRef = useRef<HTMLVideoElement | null>(null);
   const activeModalityRef = useRef<'audio' | 'omni'>('audio');
   const draftAssistantRef = useRef('');
+  const joinedPrefixRef = useRef('');
+  const lastCompletedTextRef = useRef('');
+  const lastTurnCompletedAtRef = useRef(0);
+  const captionHoldTimerRef = useRef<number | null>(null);
+  const captionScrollRef = useRef<HTMLDivElement | null>(null);
+  const isSpeakingRef = useRef(false);
+
+  const clearCaptionHoldTimer = () => {
+    if (captionHoldTimerRef.current !== null) {
+      window.clearTimeout(captionHoldTimerRef.current);
+      captionHoldTimerRef.current = null;
+    }
+  };
+
+  const scheduleCaptionDim = () => {
+    clearCaptionHoldTimer();
+    setCaptionPhase('recent');
+    captionHoldTimerRef.current = window.setTimeout(() => {
+      captionHoldTimerRef.current = null;
+      setCaptionPhase('dimmed');
+    }, CAPTION_HOLD_MS);
+  };
+
+  const updateCaptionOverflow = () => {
+    const el = captionScrollRef.current;
+    setCaptionOverflowTop(Boolean(el && el.scrollTop > 4));
+  };
 
   const refreshSessions = async (query = searchQuery) => {
     try {
@@ -134,10 +179,34 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   useEffect(() => {
     void refreshSessions('');
     return () => {
+      clearCaptionHoldTimer();
       stopAllMedia();
       clientRef.current?.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    isSpeakingRef.current = isSpeaking;
+    if (isSpeaking) {
+      clearCaptionHoldTimer();
+      if (captionText) setCaptionPhase('streaming');
+    } else if (captionText && !draftAssistantRef.current) {
+      scheduleCaptionDim();
+    }
+  }, [isSpeaking]);
+
+  useEffect(() => {
+    const el = captionScrollRef.current;
+    if (!el) {
+      setCaptionOverflowTop(false);
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 48 || captionPhase === 'streaming') {
+      el.scrollTop = el.scrollHeight;
+    }
+    updateCaptionOverflow();
+  }, [captionText, showCaptions, composerOpen, captionTurnKey]);
 
   useEffect(() => {
     onLiveActiveChange(liveState === 'active' || liveState === 'connecting');
@@ -189,6 +258,10 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     }
     setToolConfirm(null);
     draftAssistantRef.current = '';
+    joinedPrefixRef.current = '';
+    if (captionText.trim()) {
+      scheduleCaptionDim();
+    }
     void refreshSessions();
     onRefreshStatus();
   };
@@ -216,8 +289,14 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     setStatusError('');
     setBusyConflict(false);
     setLiveState('connecting');
+    clearCaptionHoldTimer();
     setCaptionText('');
+    setCaptionPhase('streaming');
+    setCaptionTurnKey((k) => k + 1);
     draftAssistantRef.current = '';
+    joinedPrefixRef.current = '';
+    lastCompletedTextRef.current = '';
+    lastTurnCompletedAtRef.current = 0;
 
     // Synchronously unlock Web Audio inside the user's tap/click gesture for iOS Safari & Android Chrome.
     const player = new OmniAudioPlayer(
@@ -243,7 +322,28 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         setIsThinking(false);
       },
       onTextDelta: (text) => {
-        draftAssistantRef.current += text;
+        clearCaptionHoldTimer();
+        setCaptionPhase('streaming');
+        if (!draftAssistantRef.current) {
+          const prev = lastCompletedTextRef.current;
+          const withinJoinWindow =
+            Boolean(prev) &&
+            Date.now() - lastTurnCompletedAtRef.current < CAPTION_JOIN_WINDOW_MS &&
+            prev.length + text.length + 1 <= CAPTION_JOIN_MAX_CHARS;
+
+          if (withinJoinWindow) {
+            joinedPrefixRef.current = prev;
+            draftAssistantRef.current = joinCaptionSegments(prev, text);
+          } else {
+            joinedPrefixRef.current = '';
+            draftAssistantRef.current = text;
+            if (prev) setCaptionTurnKey((k) => k + 1);
+          }
+          lastCompletedTextRef.current = '';
+          lastTurnCompletedAtRef.current = 0;
+        } else {
+          draftAssistantRef.current += text;
+        }
         setCaptionText(draftAssistantRef.current);
         setIsThinking(false);
       },
@@ -258,15 +358,38 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       },
       onResponseDone: (finalText) => {
         player.endTurn();
-        const cleaned = (finalText || draftAssistantRef.current).trim();
-        if (cleaned) {
-          setCaptionText(cleaned);
+        const trimmedFinal = finalText.trim();
+        const prefix = joinedPrefixRef.current;
+        const rawDraft = draftAssistantRef.current;
+        const turnOnly = (
+          trimmedFinal ||
+          (prefix && rawDraft.startsWith(prefix) ? rawDraft.slice(prefix.length) : rawDraft)
+        ).trim();
+        const displayText = prefix
+          ? joinCaptionSegments(prefix, turnOnly).trim()
+          : (trimmedFinal || rawDraft).trim();
+
+        if (displayText) {
+          setCaptionText(displayText);
+          lastCompletedTextRef.current = displayText;
+          lastTurnCompletedAtRef.current = Date.now();
+        }
+        if (turnOnly) {
           setMessages((prev) => [
             ...prev,
-            { id: `a-${Date.now()}`, role: 'assistant', content: cleaned }
+            { id: `a-${Date.now()}`, role: 'assistant', content: turnOnly }
           ]);
         }
         draftAssistantRef.current = '';
+        joinedPrefixRef.current = '';
+        if (displayText) {
+          if (isSpeakingRef.current) {
+            clearCaptionHoldTimer();
+            setCaptionPhase('streaming');
+          } else {
+            scheduleCaptionDim();
+          }
+        }
       },
       onToolConfirmRequest: (req) => setToolConfirm(req),
       onError: (code, msg) => {
@@ -379,7 +502,13 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       });
       setActiveChatId(res.chat.id);
       setMessages(res.chat.messages);
+      clearCaptionHoldTimer();
+      lastCompletedTextRef.current = '';
+      lastTurnCompletedAtRef.current = 0;
+      joinedPrefixRef.current = '';
       setCaptionText(res.reply);
+      setCaptionTurnKey((k) => k + 1);
+      scheduleCaptionDim();
       void refreshSessions();
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Could not send message.');
@@ -395,7 +524,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       setActiveChatId(chat.id);
       setMessages(chat.messages);
       const last = chat.messages[chat.messages.length - 1];
+      clearCaptionHoldTimer();
+      lastCompletedTextRef.current = '';
+      lastTurnCompletedAtRef.current = 0;
+      joinedPrefixRef.current = '';
       setCaptionText(last?.content ?? '');
+      setCaptionPhase('recent');
       setComposerOpen(true);
       setHistoryOpen(false);
     } catch {
@@ -405,9 +539,14 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
   const handleNewSession = () => {
     if (liveState === 'active') endCall('new_chat');
+    clearCaptionHoldTimer();
+    lastCompletedTextRef.current = '';
+    lastTurnCompletedAtRef.current = 0;
+    joinedPrefixRef.current = '';
     setActiveChatId(undefined);
     setMessages([]);
     setCaptionText('');
+    setCaptionPhase('recent');
     setStatusError('');
     setHistoryOpen(false);
   };
@@ -522,7 +661,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       </header>
 
       {/* Main adaptive open-pond centerpiece */}
-      <main className={`pond-stage${composerOpen ? ' has-drawer' : ''}`}>
+      <main className={`pond-stage${composerOpen ? ' has-drawer' : ''}${dueReminders.length > 0 ? ' has-whisper' : ''}`}>
         {dueReminders.length > 0 && (
           <button
             type="button"
@@ -540,17 +679,54 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
         <div className="presence-wrap">
           <div className="orb-area">
-            <MarimoOrb
-              state={orbState}
-              inputLevel={inputLevel}
-              outputLevel={outputLevel}
-              hasDue={dueReminders.length > 0}
-              size={composerOpen ? 148 : 216}
-              onClick={() => {
-                if (liveState === 'idle') void startCall();
-                else if (liveState === 'active') handleToggleMute();
-              }}
-            />
+            <div className="orb-anchor">
+              {showCaptions && captionText && !composerOpen && (
+                <div
+                  key={captionTurnKey}
+                  className={`speech-bubble speech-bubble--${captionPhase}${captionOverflowTop ? ' has-overflow-top' : ''}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div
+                    ref={captionScrollRef}
+                    className="speech-bubble__scroll"
+                    onScroll={updateCaptionOverflow}
+                  >
+                    <p>{captionText}</p>
+                  </div>
+                  <svg
+                    className="speech-bubble__tail"
+                    width="22"
+                    height="12"
+                    viewBox="0 0 22 12"
+                    aria-hidden="true"
+                  >
+                    <path
+                      className="speech-bubble__tail-fill"
+                      d="M0 0 H22 L13.8 9.2 Q11 12 8.2 9.2 Z"
+                    />
+                    <path
+                      className="speech-bubble__tail-stroke"
+                      d="M1 0 L8.2 9.2 Q11 12 13.8 9.2 L21 0"
+                      fill="none"
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+              )}
+              <MarimoOrb
+                state={orbState}
+                inputLevel={inputLevel}
+                outputLevel={outputLevel}
+                hasDue={dueReminders.length > 0}
+                size={composerOpen ? 148 : 216}
+                onClick={() => {
+                  if (liveState === 'idle') void startCall();
+                  else if (liveState === 'active') handleToggleMute();
+                }}
+              />
+            </div>
             <div className="presence-meta">
               <h1>{statusHeadline}</h1>
               <p className="presence-sub">
@@ -596,12 +772,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             </div>
           )}
         </div>
-
-        {showCaptions && captionText && !composerOpen && (
-          <div className="caption-ribbon" role="status" aria-live="polite">
-            <p>{captionText}</p>
-          </div>
-        )}
 
         {busyConflict && (
           <div className="inline-alert">
