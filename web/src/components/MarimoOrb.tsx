@@ -165,7 +165,7 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
     let simTime = 0;
     let smoothAmp = 0;
     let smoothSynth = 0;
-    let smoothFill = 0.7;
+    let smoothFill = 0.65;
 
     const syncCanvasSize = (pxSize: number) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -184,7 +184,7 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
       const dpr = syncCanvasSize(orbSize);
 
       // State-specific water choreography targets
-      let targetFill = 0.7; // 0 = top, 1 = bottom (0.70 => bottom ~30% filled, cradling Marimo's base)
+      let targetFill = 0.65; // 0 = top, 1 = bottom (0.65 => bottom ~35% filled)
       let targetSynth = 0;
       let sloshSpeed = 1.05;
       let sloshMag = 0.042;
@@ -192,7 +192,7 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
       let bubbleBoost = 1;
 
       if (orbState === 'speaking') {
-        targetFill = 0.675;
+        targetFill = 0.625;
         // Keep a lively organic cadence even between PCM chunk level updates
         const cadence = 0.24 + 0.16 * Math.sin(simTime * 7.2) * Math.sin(simTime * 3.1);
         targetSynth = Math.min(1, Math.max(cadence, targetAmp * 1.18));
@@ -201,35 +201,35 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
         swellMag = 0.022 + smoothAmp * 0.014;
         bubbleBoost = 2.4 + smoothAmp * 1.8;
       } else if (orbState === 'listening') {
-        targetFill = 0.688;
+        targetFill = 0.638;
         targetSynth = Math.min(1, 0.08 + targetAmp * 1.05);
         sloshSpeed = 1.35;
         sloshMag = 0.052 + smoothAmp * 0.045;
         swellMag = 0.018 + smoothAmp * 0.01;
         bubbleBoost = 1.35 + smoothAmp * 1.2;
       } else if (orbState === 'thinking') {
-        targetFill = 0.68;
+        targetFill = 0.63;
         targetSynth = 0.28 + 0.14 * Math.sin(simTime * 2.8);
         sloshSpeed = 1.7;
         sloshMag = 0.07;
         swellMag = 0.024;
         bubbleBoost = 2.1;
       } else if (orbState === 'connecting') {
-        targetFill = 0.692;
+        targetFill = 0.642;
         targetSynth = 0.16 + 0.1 * Math.sin(simTime * 3.4);
         sloshSpeed = 1.45;
         sloshMag = 0.055;
         swellMag = 0.02;
         bubbleBoost = 1.5;
       } else if (orbState === 'muted') {
-        targetFill = 0.73;
+        targetFill = 0.68;
         targetSynth = 0;
         sloshSpeed = 0.55;
         sloshMag = 0.022;
         swellMag = 0.008;
         bubbleBoost = 0.35;
       } else if (orbState === 'sleepy') {
-        targetFill = 0.735;
+        targetFill = 0.685;
         targetSynth = 0;
         sloshSpeed = 0.6;
         sloshMag = 0.024;
