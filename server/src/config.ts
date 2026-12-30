@@ -383,6 +383,19 @@ export async function saveMcpConfig(next: Partial<McpConfig>): Promise<McpConfig
   return sanitized;
 }
 
+export async function setMcpServerEnabled(
+  serverId: string,
+  enabled: boolean
+): Promise<McpConfig | null> {
+  const config = await loadMcpConfig();
+  const target = config.servers.find((s) => s.id === serverId);
+  if (!target) {
+    return null;
+  }
+  target.enabled = enabled;
+  return saveMcpConfig(config);
+}
+
 export async function setMcpToolConfirmOverride(
   serverId: string,
   toolName: string,

@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { LAN_COOKIE_NAME, LanAuthManager, parseCookieValue, scoreLanCandidate } from './lan.js';
+import { LAN_COOKIE_NAME, LanAuthManager, isLanAdminRoute, parseCookieValue, scoreLanCandidate } from './lan.js';
 
 describe('LanAuthManager', () => {
   it('pairs a device with a valid 6-digit PIN, verifies cookie/bearer token, and revokes it', async () => {
@@ -65,5 +65,27 @@ describe('LanAuthManager', () => {
   it('ranks physical Wi-Fi/LAN IPv4 interfaces above virtual container networks', () => {
     assert.ok(scoreLanCandidate('wlan0', '192.168.1.42') > scoreLanCandidate('docker0', '172.17.0.1'));
     assert.ok(scoreLanCandidate('en0', '10.0.0.15') > scoreLanCandidate('veth12ab', '172.18.0.5'));
+  });
+
+  it('allows LAN MCP read/refresh/toggle while keeping raw MCP editing and admin routes blocked', () => {
+    assert.equal(isLanAdminRoute('GET', '/api/mcp'), false);
+    assert.equal(isLanAdminRoute('GET', '/api/mcp/'), false);
+    assert.equal(isLanAdminRoute('POST', '/api/mcp/refresh'), false);
+    assert.equal(isLanAdminRoute('POST', '/api/mcp/servers/github/toggle'), false);
+    assert.equal(isLanAdminRoute('POST', '/api/mcp/servers/github/toggle/'), false);
+
+    assert.equal(isLanAdminRoute('PUT', '/api/mcp'), true);
+    assert.equal(isLanAdminRoute('PUT', '/api/mcp/'), true);
+    assert.equal(isLanAdminRoute('DELETE', '/api/mcp'), true);
+    assert.equal(isLanAdminRoute('POST', '/api/mcp'), true);
+    assert.equal(isLanAdminRoute('GET', '/api/mcp/refresh'), true);
+    assert.equal(isLanAdminRoute('PUT', '/api/mcp/servers/github/toggle'), true);
+    assert.equal(isLanAdminRoute('POST', '/api/mcp/servers/a/b/toggle'), true);
+    assert.equal(isLanAdminRoute('GET', '/api/mcp/servers/github'), true);
+
+    assert.equal(isLanAdminRoute('POST', '/api/runtime/start'), true);
+    assert.equal(isLanAdminRoute('POST', '/api/lan/toggle'), true);
+    assert.equal(isLanAdminRoute('GET', '/api/voices'), true);
+    assert.equal(isLanAdminRoute('GET', '/api/settings'), false);
   });
 });

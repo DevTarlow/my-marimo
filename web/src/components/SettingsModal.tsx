@@ -22,17 +22,16 @@ import {
   listVoices,
   refreshMcpState,
   revokeLanDevice,
-  saveMcpState,
   startLanPairing,
   startManagedRuntime,
   startModelDownload,
   stopManagedRuntime,
   toggleLanMode,
+  toggleMcpServer,
   updateSettings,
   uploadVoiceFile,
   type EnvCheckResult,
   type LanStatus,
-  type McpConfig,
   type McpServerStatus,
   type OmniStatus,
   type PublicAppSettings,
@@ -71,7 +70,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [env, setEnv] = useState<EnvCheckResult | null>(null);
   const [lan, setLan] = useState<LanStatus | null>(null);
-  const [mcpConfig, setMcpConfig] = useState<McpConfig>({ servers: [] });
   const [mcpStatuses, setMcpStatuses] = useState<McpServerStatus[]>([]);
   const [voices, setVoices] = useState<string[]>([]);
   const [busyMsg, setBusyMsg] = useState('');
@@ -101,6 +99,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     setErrMsg('');
     setBusyMsg('');
+    void getMcpState()
+      .then((res) => {
+        setMcpStatuses(res.statuses);
+      })
+      .catch(() => {});
     if (isLanClient) {
       setTab('live');
       return;
@@ -108,12 +111,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void getEnvCheck().then(setEnv).catch(() => {});
     void getLanStatus().then(setLan).catch(() => {});
     void listVoices().then((res) => setVoices(res.voices)).catch(() => {});
-    void getMcpState()
-      .then((res) => {
-        setMcpConfig(res.config);
-        setMcpStatuses(res.statuses);
-      })
-      .catch(() => {});
   }, [open, isLanClient]);
 
   if (!open) return null;
@@ -256,16 +253,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               Memory &amp; Reminders
             </button>
-            {!isLanClient && (
-              <button
-                type="button"
-                className={`tab-btn${tab === 'mcp' ? ' active' : ''}`}
-                aria-current={tab === 'mcp' ? 'page' : undefined}
-                onClick={() => setTab('mcp')}
-              >
-                Connected Tools
-              </button>
-            )}
+            <button
+              type="button"
+              className={`tab-btn${tab === 'mcp' ? ' active' : ''}`}
+              aria-current={tab === 'mcp' ? 'page' : undefined}
+              onClick={() => setTab('mcp')}
+            >
+              Connected Tools
+            </button>
             <button
               type="button"
               className={`tab-btn${tab === 'appearance' ? ' active' : ''}`}
@@ -806,7 +801,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {tab === 'mcp' && !isLanClient && (
+            {tab === 'mcp' && (
               <div className="settings-section">
                 <div className="section-head">
                   <h3>Connected Tools</h3>
@@ -814,9 +809,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     className="btn-secondary"
                     onClick={async () => {
-                      const res = await refreshMcpState();
-                      setMcpConfig(res.config);
-                      setMcpStatuses(res.statuses);
+                      setErrMsg('');
+                      try {
+                        const res = await refreshMcpState();
+                        setMcpStatuses(res.statuses);
+                      } catch (err) {
+                        setErrMsg(err instanceof Error ? err.message : 'Could not refresh tools.');
+                      }
                     }}
                   >
                     <RefreshCw size={14} /> Refresh
@@ -828,7 +827,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <details className="advanced-details">
                   <summary>Advanced setup (MCP config)</summary>
                   <p className="muted-text">
-                    Configure Model Context Protocol servers in <code>data/mcp.json</code>, then press Refresh.
+                    {isLanClient ? (
+                      <>
+                        Adding or editing Model Context Protocol servers in <code>data/mcp.json</code> is done on the host machine. You can toggle and refresh existing servers here.
+                      </>
+                    ) : (
+                      <>
+                        Configure Model Context Protocol servers in <code>data/mcp.json</code>, then press Refresh.
+                      </>
+                    )}
                   </p>
                 </details>
                 {mcpStatuses.length === 0 ? (
@@ -850,12 +857,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           aria-label={`Enable ${s.name}`}
                           checked={s.enabled}
                           onChange={async (e) => {
-                            const nextServers = mcpConfig.servers.map((srv) =>
-                              srv.id === s.id ? { ...srv, enabled: e.target.checked } : srv
-                            );
-                            const res = await saveMcpState({ servers: nextServers });
-                            setMcpConfig(res.config);
-                            setMcpStatuses(res.statuses);
+                            setErrMsg('');
+                            try {
+                              const res = await toggleMcpServer(s.id, e.target.checked);
+                              setMcpStatuses(res.statuses);
+                            } catch (err) {
+                              setErrMsg(err instanceof Error ? err.message : 'Could not update tool server.');
+                            }
                           }}
                         />
                       </div>

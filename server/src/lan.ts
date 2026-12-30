@@ -13,6 +13,31 @@ export const LAN_CERT_PATH = path.join(CERTS_DIR, 'lan-cert.pem');
 export const LAN_KEY_PATH = path.join(CERTS_DIR, 'lan-key.pem');
 export const LAN_COOKIE_NAME = 'marimo_lan_token';
 
+export const LAN_ADMIN_PREFIXES = [
+  '/api/runtime/',
+  '/api/lan/toggle',
+  '/api/lan/pair/start',
+  '/api/lan/devices',
+  '/api/voices'
+];
+
+const LAN_MCP_TOGGLE_RE = /^\/api\/mcp\/servers\/[^/]+\/toggle$/;
+
+export function isLanAdminRoute(method: string, pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (LAN_ADMIN_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
+    return true;
+  }
+  if (normalized === '/api/mcp' || normalized.startsWith('/api/mcp/')) {
+    const upper = method.toUpperCase();
+    if (upper === 'GET' && normalized === '/api/mcp') return false;
+    if (upper === 'POST' && normalized === '/api/mcp/refresh') return false;
+    if (upper === 'POST' && LAN_MCP_TOGGLE_RE.test(normalized)) return false;
+    return true;
+  }
+  return false;
+}
+
 export interface PairedDeviceRecord {
   id: string;
   name: string;

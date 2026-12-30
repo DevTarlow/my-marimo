@@ -19,6 +19,7 @@ import {
   loadSettings,
   saveMcpConfig,
   saveSettings,
+  setMcpServerEnabled,
   setMcpToolConfirmOverride,
   toPublicSettings,
   type AppSettings,
@@ -29,7 +30,8 @@ import {
   LanAuthManager,
   ensureLanCertificate,
   getAllowedLanOrigins,
-  getLanIps
+  getLanIps,
+  isLanAdminRoute
 } from './lan.js';
 import { cleanupStaleLlamaServer } from './lifecycle.js';
 import { McpManager } from './mcp.js';
@@ -113,14 +115,6 @@ function isLanRequest(req: http.IncomingMessage): boolean {
 }
 
 const LAN_PUBLIC_PATHS = new Set(['/api/health', '/api/lan/pair/verify', '/api/lan/session']);
-const LAN_ADMIN_PREFIXES = [
-  '/api/runtime/',
-  '/api/lan/toggle',
-  '/api/lan/pair/start',
-  '/api/lan/devices',
-  '/api/mcp',
-  '/api/voices'
-];
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
@@ -162,7 +156,7 @@ app.use(async (req, res, next) => {
     res.status(401).json({ error: 'Device pairing required.', needsPairing: true });
     return;
   }
-  if (LAN_ADMIN_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
+  if (isLanAdminRoute(req.method, req.path)) {
     res.status(403).json({ error: 'This setting can only be changed on the host machine.' });
     return;
   }
@@ -617,9 +611,10 @@ app.get('/api/companion/stats', async (_req, res) => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-app.get('/api/mcp', async (_req, res) => {
+app.get('/api/mcp', async (req, res) => {
   const config = await loadMcpConfig();
-  res.json({ config, statuses: mcpManager.getStatuses(config) });
+  const statuses = mcpManager.getStatuses(config);
+  res.json(isLanRequest(req) ? { statuses } : { config, statuses });
 });
 
 app.put('/api/mcp', async (req, res) => {
@@ -633,10 +628,31 @@ app.put('/api/mcp', async (req, res) => {
   }
 });
 
-app.post('/api/mcp/refresh', async (_req, res) => {
+app.post('/api/mcp/refresh', async (req, res) => {
   const config = await loadMcpConfig();
   await mcpManager.sync(config);
-  res.json({ config, statuses: mcpManager.getStatuses(config) });
+  const statuses = mcpManager.getStatuses(config);
+  res.json(isLanRequest(req) ? { statuses } : { config, statuses });
+});
+
+app.post('/api/mcp/servers/:id/toggle', async (req, res) => {
+  const body = (req.body ?? {}) as { enabled?: unknown };
+  if (typeof body.enabled !== 'boolean') {
+    res.status(400).json({ error: '"enabled" boolean is required.' });
+    return;
+  }
+  try {
+    const saved = await setMcpServerEnabled(req.params.id, body.enabled);
+    if (!saved) {
+      res.status(404).json({ error: 'MCP server not found.' });
+      return;
+    }
+    await mcpManager.sync(saved);
+    const statuses = mcpManager.getStatuses(saved);
+    res.json(isLanRequest(req) ? { statuses } : { config: saved, statuses });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 // ── Typed text chat via turn_based WS mode ─────────────────────────────────

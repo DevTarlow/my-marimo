@@ -73,7 +73,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 2. Enable **LAN HTTPS access** (default port `9530`, so it coexists cleanly with other local demos).
 3. Click **Start pairing** to generate a single-use 6-digit PIN (valid 5 minutes).
 4. Open `https://<host-lan-ip>:9530/` on your phone, accept the local self-signed certificate warning once, and enter the PIN.
-5. Paired devices receive an `HttpOnly; Secure; SameSite=Lax` token cookie (SHA-256 hashed in `data/lan-devices.json`) and can be revoked anytime from Settings. Admin routes (runtime controls, LAN toggle, MCP config, raw API key updates) remain loopback-only.
+5. Paired devices receive an `HttpOnly; Secure; SameSite=Lax` token cookie (SHA-256 hashed in `data/lan-devices.json`) and can be revoked anytime from Settings. Admin routes (runtime controls, LAN toggle, raw MCP config editing, raw API key updates) remain loopback-only; paired devices can still toggle and refresh existing MCP servers.
 
 ---
 

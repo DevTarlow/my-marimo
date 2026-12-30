@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarimoOrb } from '../src/components/MarimoOrb';
 import { LiveStage } from '../src/components/LiveStage';
+import { SettingsModal } from '../src/components/SettingsModal';
 import { encodeQr, qrToSvgPath } from '../src/lib/qrCode';
 import type { OmniStatus, PublicAppSettings } from '../src/lib/api';
 
@@ -111,6 +112,28 @@ describe('LiveStage', () => {
     assert.match(html, /Stretch/);
     assert.match(html, /control-dock/);
     assert.match(html, /Talk/);
+  });
+});
+
+describe('SettingsModal', () => {
+  it('shows Connected Tools on LAN clients while keeping host-only tabs hidden', () => {
+    const html = renderToStaticMarkup(
+      <SettingsModal
+        open
+        isLanClient
+        settings={baseSettings}
+        omniStatus={connectedStatus}
+        onSettingsChange={() => {}}
+        onRefreshStatus={() => {}}
+        onClose={() => {}}
+      />
+    );
+    assert.match(html, /Voice &amp; Camera/);
+    assert.match(html, /Memory &amp; Reminders/);
+    assert.match(html, /Connected Tools/);
+    assert.match(html, /Appearance/);
+    assert.doesNotMatch(html, />Connection</);
+    assert.doesNotMatch(html, />Phone Access</);
   });
 });
 
