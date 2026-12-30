@@ -80,28 +80,14 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'jot_note',
       displayName: 'jot_note',
-      description:
-        "Append a timestamped note to Marimo's daily Markdown file (notes/YYYY-MM-DD.md), save a lasting fact to MEMORY.md (pinned=true or target='memory'), or save a communication/style preference to VOICE.md (target='voice'). Local Marimo memory only.",
+      description: 'Save a local daily note, pinned fact (MEMORY.md), or style cue (VOICE.md).',
       inputSchema: {
         type: 'object',
         properties: {
-          text: {
-            type: 'string',
-            description: 'The note, fact, or communication preference text to save.'
-          },
-          pinned: {
-            type: 'boolean',
-            description: 'Set true to save a lasting fact into MEMORY.md instead of today’s daily note.'
-          },
-          target: {
-            type: 'string',
-            enum: ['note', 'memory', 'voice'],
-            description: 'Optional destination: "note" (daily note), "memory" (MEMORY.md), or "voice" (VOICE.md).'
-          },
-          date: {
-            type: 'string',
-            description: 'Optional YYYY-MM-DD date for daily notes (defaults to today).'
-          }
+          text: { type: 'string', description: 'Text to save.' },
+          pinned: { type: 'boolean', description: 'True saves to MEMORY.md.' },
+          target: { type: 'string', enum: ['note', 'memory', 'voice'], description: 'Destination.' },
+          date: { type: 'string', description: 'Optional YYYY-MM-DD.' }
         },
         required: ['text'],
         additionalProperties: false
@@ -141,15 +127,13 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'read_notes',
       displayName: 'read_notes',
-      description:
-        "Read Marimo's local Markdown files: today's daily note, a specific YYYY-MM-DD daily note, MEMORY.md, or REMINDERS.md. Local Marimo memory only, not external apps or dashboards.",
+      description: 'Read a local Marimo Markdown file.',
       inputSchema: {
         type: 'object',
         properties: {
           target: {
             type: 'string',
-            description:
-              'What to read: "today", "memory" (MEMORY.md), "voice" (VOICE.md), "reminders" (REMINDERS.md), or a YYYY-MM-DD date.'
+            description: '"today", "memory", "voice", "reminders", or YYYY-MM-DD.'
           }
         },
         additionalProperties: false
@@ -184,20 +168,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'add_reminder',
       displayName: 'add_reminder',
-      description:
-        "Append a Markdown checklist reminder item (- [ ] task) to Marimo's local REMINDERS.md file. Local Marimo checklist only, not external task trackers or dashboards.",
+      description: 'Add a checklist item to local REMINDERS.md.',
       inputSchema: {
         type: 'object',
         properties: {
-          task: {
-            type: 'string',
-            description: 'The reminder task description.'
-          },
-          due: {
-            type: 'string',
-            description:
-              'Optional due date/time: use "YYYY-MM-DD HH:MM" for timed reminders (stored as @YYYY-MM-DD HH:MM) or a short note like "Friday".'
-          }
+          task: { type: 'string', description: 'Reminder task.' },
+          due: { type: 'string', description: 'Optional "YYYY-MM-DD HH:MM" or short label.' }
         },
         required: ['task'],
         additionalProperties: false
@@ -220,18 +196,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
       name: 'complete_reminder',
       displayName: 'complete_reminder',
       description:
-        "Mark a single reminder in Marimo's local REMINDERS.md as done (- [x]) or not done (- [ ]) by matching its text. Only call this when the user uniquely identifies one reminder; if multiple active reminders match, stop and ask the user which one they meant instead of calling complete_reminder for each match.",
+        'Mark one local REMINDERS.md item done or undone. If multiple match, ask the user.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: {
-            type: 'string',
-            description: 'Text or substring uniquely matching a single reminder task to update.'
-          },
-          done: {
-            type: 'boolean',
-            description: 'True to mark done (default), false to mark not done.'
-          }
+          query: { type: 'string', description: 'Unique reminder text match.' },
+          done: { type: 'boolean', description: 'True for done (default).' }
         },
         required: ['query'],
         additionalProperties: false
@@ -262,19 +232,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'snooze_reminder',
       displayName: 'snooze_reminder',
-      description:
-        "Push a single active reminder in Marimo's local REMINDERS.md forward by a number of minutes (default 15) without removing and re-adding it. If multiple reminders match, stop and ask the user which one they meant.",
+      description: 'Snooze one active local reminder forward. If multiple match, ask the user.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: {
-            type: 'string',
-            description: 'Text or substring uniquely matching a single active reminder task.'
-          },
-          minutes: {
-            type: 'number',
-            description: 'Minutes to snooze forward (default 15, between 1 and 10080).'
-          }
+          query: { type: 'string', description: 'Unique reminder text match.' },
+          minutes: { type: 'number', description: 'Minutes to snooze (default 15).' }
         },
         required: ['query'],
         additionalProperties: false
@@ -303,19 +266,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'list_notes',
       displayName: 'list_notes',
-      description:
-        "List Marimo's local Markdown files (core files plus recent daily notes in notes/YYYY-MM-DD.md, newest first). Local Marimo memory only.",
+      description: 'List local core memory files and recent daily notes (newest first).',
       inputSchema: {
         type: 'object',
         properties: {
-          limit: {
-            type: 'number',
-            description: 'Maximum number of recent daily notes to list (default 14, between 1 and 60).'
-          },
-          includeCore: {
-            type: 'boolean',
-            description: 'Include SOUL.md, MEMORY.md, VOICE.md, and REMINDERS.md (default true).'
-          }
+          limit: { type: 'number', description: 'Max daily notes (default 14).' },
+          includeCore: { type: 'boolean', description: 'Include core files (default true).' }
         },
         additionalProperties: false
       },
@@ -355,23 +311,13 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'take_photo',
       displayName: 'take_photo',
-      description:
-        "Save a snapshot from the active live camera or screen-share stream to Marimo's local data/photos/ folder and optionally log it in today's daily note. Requires an active live video/screen call.",
+      description: 'Save a snapshot from active camera/screen share to data/photos/.',
       inputSchema: {
         type: 'object',
         properties: {
-          label: {
-            type: 'string',
-            description: 'Short optional label for the filename (e.g. "whiteboard", "receipt", "plant").'
-          },
-          note: {
-            type: 'string',
-            description: 'Optional description to include alongside the saved photo in today’s daily note.'
-          },
-          saveNote: {
-            type: 'boolean',
-            description: 'Log the saved photo path in today’s daily note (default true).'
-          }
+          label: { type: 'string', description: 'Short filename label.' },
+          note: { type: 'string', description: 'Optional daily-note caption.' },
+          saveNote: { type: 'boolean', description: 'Log in today note (default true).' }
         },
         additionalProperties: false
       },
@@ -396,14 +342,11 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'remove_reminder',
       displayName: 'remove_reminder',
-      description: "Remove a reminder line from Marimo's local REMINDERS.md by matching its text.",
+      description: 'Remove a matching item from local REMINDERS.md.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: {
-            type: 'string',
-            description: 'Text or substring matching the reminder to remove.'
-          }
+          query: { type: 'string', description: 'Reminder text match.' }
         },
         required: ['query'],
         additionalProperties: false
@@ -424,20 +367,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'remove_memory',
       displayName: 'remove_memory',
-      description:
-        "Remove a pinned fact from MEMORY.md (default) or a learned style preference from VOICE.md (target='voice') by matching its text.",
+      description: 'Remove a matching entry from local MEMORY.md or VOICE.md.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: {
-            type: 'string',
-            description: 'Text or substring matching the memory or style entry to remove.'
-          },
-          target: {
-            type: 'string',
-            enum: ['memory', 'voice'],
-            description: 'Which file to remove from: "memory" (MEMORY.md, default) or "voice" (VOICE.md).'
-          }
+          query: { type: 'string', description: 'Entry text match.' },
+          target: { type: 'string', enum: ['memory', 'voice'], description: 'Default "memory".' }
         },
         required: ['query'],
         additionalProperties: false
@@ -470,15 +405,11 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'search_notes',
       displayName: 'search_notes',
-      description:
-        "Ranked keyword search across Marimo's local Markdown files (SOUL.md, MEMORY.md, VOICE.md, REMINDERS.md, daily notes) and saved chat threads. Local Marimo files only.",
+      description: 'Keyword search local Markdown memory files and saved chats.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: {
-            type: 'string',
-            description: 'Keyword or short phrase to search for.'
-          }
+          query: { type: 'string', description: 'Search keyword or phrase.' }
         },
         required: ['query'],
         additionalProperties: false
@@ -510,15 +441,11 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'load_skill',
       displayName: 'load_skill',
-      description:
-        'Load the full Markdown instructions for a local skill listed under Skills in context.',
+      description: 'Load full instructions for a local skill in data/skills/.',
       inputSchema: {
         type: 'object',
         properties: {
-          name: {
-            type: 'string',
-            description: 'The skill name from the Skills list.'
-          }
+          name: { type: 'string', description: 'Skill name.' }
         },
         required: ['name'],
         additionalProperties: false
@@ -634,10 +561,8 @@ export function formatMcpRoutingSection(
   }
 
   return [
-    '## Tool Routing & Connected MCP Servers',
-    '- Prefer connected MCP tools whenever the user names or refers to an external app, service, or dashboard matching an MCP server or its instructions.',
-    '- Use Marimo\'s built-in local Markdown tools (`jot_note`, `read_notes`, `list_notes`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `remove_reminder`, `remove_memory`, `search_notes`, `take_photo`) only for Marimo\'s own local files (`MEMORY.md`, `REMINDERS.md`, `notes/YYYY-MM-DD.md`, `photos/`), or when no connected MCP tool applies.',
-    '- Connected MCP servers:',
+    '## MCP Routing',
+    '- Prefer connected MCP tools for matching external apps/services; use local tools only for Marimo files (`MEMORY.md`, `REMINDERS.md`, `notes/`, `photos/`).',
     ...serverLines
   ].join('\n');
 }

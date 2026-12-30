@@ -610,13 +610,15 @@ export async function buildOmniSystemPrompt(
   const languageBlock = formatLanguageDirective(options.language ?? 'en');
   const isLiveVoice = options.modality === 'audio' || options.modality === 'omni';
 
-  if (isLiveVoice && !options.fcEnabled) {
-    // Keep live full-duplex system prompts compact (~250-450 tokens instead of 1,700+)
-    // so stream_prefill("Opening channel…") finishes in a few seconds on consumer GPUs.
+  if (isLiveVoice) {
+    // Keep live full-duplex system prompts compact (~250-550 tokens instead of 1,700+)
+    // so stream_prefill("Opening channel…") finishes quickly on consumer GPUs,
+    // both with and without fc_duplex enabled.
     await ensureDataDir();
-    const [memory, voice] = await Promise.all([
+    const [memory, voice, skills] = await Promise.all([
       readMemoryFile('MEMORY.md'),
-      readMemoryFile('VOICE.md')
+      readMemoryFile('VOICE.md'),
+      options.fcEnabled ? listSkills() : Promise.resolve([])
     ]);
     const today = getLocalDateString();
     const nowTime = getLocalTimeString();
@@ -628,7 +630,9 @@ export async function buildOmniSystemPrompt(
       options.modality === 'omni'
         ? 'You can hear and see live video frames. Describe only what you actually see or hear, and stop cleanly if interrupted.'
         : 'You are in a live full-duplex voice call. Stop cleanly if interrupted.',
-      'Tool calling is off during this live call. Answer from context below.'
+      options.fcEnabled
+        ? 'Tools are enabled for this call. Call a tool only when needed, then reply briefly in plain speech.'
+        : 'Tool calling is off during this live call. Answer from context below.'
     ];
 
     const memTrim = memory
@@ -661,6 +665,22 @@ export async function buildOmniSystemPrompt(
         'Due reminders:',
         ...options.dueReminders.slice(0, 4).map((item) => `- ${item}`)
       );
+    }
+
+    if (options.fcEnabled && skills.length > 0) {
+      const compactSkills = skills
+        .slice(0, 12)
+        .map((s) => {
+          const desc = s.description.length > 90 ? `${s.description.slice(0, 87).trimEnd()}...` : s.description;
+          return `- ${s.name}: ${desc}`;
+        })
+        .join('\n');
+      sections.push('', 'Skills (`load_skill`):', compactSkills);
+    }
+
+    const mcpSection = options.fcEnabled ? options.mcpSection?.trim() : '';
+    if (mcpSection) {
+      sections.push('', mcpSection);
     }
 
     return sections.join('\n');

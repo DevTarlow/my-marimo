@@ -170,6 +170,16 @@ describe('buildOmniSystemPrompt language directive', () => {
     const live = await memory.buildOmniSystemPrompt({ modality: 'omni', fcEnabled: false, language: 'en' });
     assert.ok(live.length < 1500, `expected compact live prompt, got ${live.length} chars`);
     assert.match(live, /^## Language\nAlways understand and reply strictly in English/);
+
+    const liveFc = await memory.buildOmniSystemPrompt({
+      modality: 'omni',
+      fcEnabled: true,
+      language: 'en',
+      mcpSection: '## MCP Routing\n- `demo` (tools: `ping`)'
+    });
+    assert.ok(liveFc.length < 1600, `expected compact FC live prompt, got ${liveFc.length} chars`);
+    assert.match(liveFc, /Tools are enabled for this call/);
+    assert.match(liveFc, /## MCP Routing/);
   });
 });
 
