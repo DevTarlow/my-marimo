@@ -1829,6 +1829,21 @@ dialog::backdrop {
   font-size: 0.86rem;
 }
 
+.photo-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 6px;
+}
+
+.photo-toast__thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+}
+
 /* ── Adaptive Breakpoints (Narrow Window & Phone Portrait) ───────────────── */
 
 @media (max-width: 680px) {

@@ -59,7 +59,8 @@ sections and voice; leave untouched prose alone.
 - `server/src/lifecycle.ts`: PID file helpers and stale `llama-omni-server` orphan cleanup.
 - `server/src/reflection.ts`: Conversation reflection via `turn_based` WS runner with deterministic transcript-summary fallback when busy or offline.
 - `server/src/chats.ts`: Persistent conversation threads (`data/chats/*.json`) with `mode` (`voice`/`omni`/`text`) and ranked search.
-- `server/src/tools.ts`: Built-in memory, skill, and reminder tools plus MCP tool exposure.
+- `server/src/tools.ts`: Built-in memory, note listing, reminder (including snooze), photo snapshot, and skill tools plus MCP tool exposure.
+- `server/src/photos.ts`: Safe base64 JPEG/PNG snapshot storage under `data/photos/`, timestamped slugged filenames, optional daily-note logging, and strict filename validation.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
 - `server/src/reminders.ts`: `@YYYY-MM-DD HH:MM` due reminder checks, state deduplication, snooze, and grounded greeting.
 - `server/src/mcp.ts`: MCP client manager for stdio and Streamable HTTP.
@@ -75,7 +76,7 @@ sections and voice; leave untouched prose alone.
 - `web/src/components/OnboardingModal.tsx`: 3-step first-run wizard (hardware check, backend choice with live connection test, quick intro; 1-screen welcome when already connected).
 - `web/src/components/MemoryDrawer.tsx`: Plain Markdown editor for `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, and daily notes.
 - `web/src/lib/omniAudio.ts`: Clean Web Audio 1-second (16,000-sample) 16 kHz Float32 PCM capture (AEC on, NS/AGC off) and 200 ms jitter-buffered gapless output playback resampled to `AudioContext.sampleRate` (never flushes queued speech on `listen`).
-- `web/src/lib/omniVideo.ts`: On-demand camera (front/rear, first-frame wait, front mirror) and screen-share JPEG frame capture synced to each 1-second audio unit.
+- `web/src/lib/omniVideo.ts`: On-demand camera (front/rear, first-frame wait, front mirror) and screen-share JPEG frame capture synced to each 1-second audio unit, plus higher-res `captureSnapshot()` for `take_photo`.
 - `web/src/lib/omniClient.ts`: Typed WebSocket client for `/ws/omni`.
 - `web/src/lib/qrCode.ts`: Zero-dependency QR code SVG encoder (Versions 1-4, Byte mode, ECC L) for local LAN pairing URLs.
 - `web/src/lib/api.ts`: Typed REST client.

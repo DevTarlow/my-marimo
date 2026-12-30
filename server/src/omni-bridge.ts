@@ -8,8 +8,15 @@ import { saveChat, type ChatMode, type StoredChatMessage } from './chats.js';
 import { VOICES_DIR, normalizeEndpoint, type AppSettings, type McpConfig } from './config.js';
 import type { McpManager } from './mcp.js';
 import { buildOmniSystemPrompt } from './memory.js';
+import { savePhotoFromBase64 } from './photos.js';
 import { listDueReminders } from './reminders.js';
-import { formatMcpRoutingSection, getActiveTools, toOpenAiTools, type UnifiedTool } from './tools.js';
+import {
+  formatMcpRoutingSection,
+  getActiveTools,
+  toOpenAiTools,
+  type CapturedPhotoInfo,
+  type UnifiedTool
+} from './tools.js';
 
 export const OMNI_WS_PATH = '/ws/omni';
 export const DEFAULT_OMNI_MODEL_ID = 'MiniCPM-o-5.5';
@@ -267,6 +274,11 @@ interface PendingToolApproval {
   resolve: (approved: boolean) => void;
 }
 
+interface PendingPhotoRequest {
+  resolve: (imageBase64: string | null) => void;
+  timer: NodeJS.Timeout;
+}
+
 interface ActiveSessionHandle {
   info: ActiveOmniSessionInfo;
   clientWs: WebSocket;
@@ -276,6 +288,8 @@ interface ActiveSessionHandle {
   messages: StoredChatMessage[];
   currentResponseId: string | null;
   currentAssistantText: string;
+  lastVideoFrameBase64: string | null;
+  pendingPhotoRequests: Map<string, PendingPhotoRequest>;
   toolMap: Map<string, UnifiedTool>;
   pendingApprovals: Map<string, PendingToolApproval>;
   closing: boolean;
@@ -556,7 +570,13 @@ export class OmniBridgeManager {
 
     const modality: 'audio' | 'omni' = opts.modality;
     const fcEnabled = settings.omniFcEnabled;
-    const activeTools = fcEnabled ? getActiveTools(this.deps.mcpManager, mcpConfig) : [];
+    let sessionHandle: ActiveSessionHandle | null = null;
+    const activeTools = fcEnabled
+      ? getActiveTools(this.deps.mcpManager, mcpConfig, {
+          capturePhoto: (photoOpts) =>
+            sessionHandle ? this.captureSessionPhoto(sessionHandle, photoOpts) : Promise.resolve(null)
+        })
+      : [];
     const toolMap = new Map<string, UnifiedTool>(activeTools.map((t) => [t.name, t]));
 
     const info: ActiveOmniSessionInfo = {
@@ -577,6 +597,8 @@ export class OmniBridgeManager {
       messages: [],
       currentResponseId: null,
       currentAssistantText: '',
+      lastVideoFrameBase64: null,
+      pendingPhotoRequests: new Map(),
       toolMap,
       pendingApprovals: new Map(),
       closing: false,
@@ -587,6 +609,11 @@ export class OmniBridgeManager {
           pending.resolve(false);
         }
         handle.pendingApprovals.clear();
+        for (const pendingPhoto of handle.pendingPhotoRequests.values()) {
+          clearTimeout(pendingPhoto.timer);
+          pendingPhoto.resolve(null);
+        }
+        handle.pendingPhotoRequests.clear();
         flushAssistantDraft(handle);
         await persistSessionTranscript(handle);
 
@@ -623,6 +650,7 @@ export class OmniBridgeManager {
       }
     };
 
+    sessionHandle = handle;
     this.active = handle;
 
     // Wait briefly for client's session.init message so modality/flags align cleanly.
@@ -661,6 +689,20 @@ export class OmniBridgeManager {
         return;
       }
 
+      if (type === 'marimo.photo_response') {
+        const requestId = String(event.request_id ?? '');
+        const pending = handle.pendingPhotoRequests.get(requestId);
+        if (pending) {
+          handle.pendingPhotoRequests.delete(requestId);
+          clearTimeout(pending.timer);
+          const img = typeof event.image_base64 === 'string' && event.image_base64.trim()
+            ? event.image_base64.trim()
+            : null;
+          pending.resolve(img);
+        }
+        return;
+      }
+
       if (type === 'marimo.user_caption') {
         const text = typeof event.text === 'string' ? event.text.trim() : '';
         if (text) {
@@ -692,6 +734,12 @@ export class OmniBridgeManager {
       }
 
       if (type === 'input.append') {
+        const inputObj = event.input && typeof event.input === 'object'
+          ? (event.input as Record<string, unknown>)
+          : undefined;
+        if (inputObj && Array.isArray(inputObj.video_frames) && typeof inputObj.video_frames[0] === 'string' && inputObj.video_frames[0].trim()) {
+          handle.lastVideoFrameBase64 = inputObj.video_frames[0].trim();
+        }
         sendJson(handle.backendWs, event);
         return;
       }
@@ -936,6 +984,60 @@ export class OmniBridgeManager {
         void handle.close('backend_disconnected');
       }
     });
+  }
+
+  private async captureSessionPhoto(
+    handle: ActiveSessionHandle,
+    options: { label?: string; note?: string; saveNote?: boolean }
+  ): Promise<CapturedPhotoInfo | null> {
+    if (handle.closing) return null;
+
+    let imageBase64: string | null = null;
+    let source: 'fresh' | 'cached' = 'fresh';
+
+    if (handle.info.modality === 'omni' && handle.clientWs.readyState === WebSocket.OPEN) {
+      const requestId = `photo-${crypto.randomUUID().slice(0, 8)}`;
+      imageBase64 = await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => {
+          handle.pendingPhotoRequests.delete(requestId);
+          resolve(null);
+        }, 2500);
+        timer.unref?.();
+        handle.pendingPhotoRequests.set(requestId, { resolve, timer });
+        sendJson(handle.clientWs, {
+          type: 'marimo.photo_request',
+          request_id: requestId
+        });
+      });
+    }
+
+    if (!imageBase64 && handle.lastVideoFrameBase64) {
+      imageBase64 = handle.lastVideoFrameBase64;
+      source = 'cached';
+    }
+
+    if (!imageBase64) return null;
+
+    const saved = await savePhotoFromBase64(imageBase64, {
+      label: options.label,
+      note: options.note,
+      saveNote: options.saveNote
+    });
+
+    sendJson(handle.clientWs, {
+      type: 'marimo.photo_saved',
+      file: saved.file,
+      url: `/api/photos/${encodeURIComponent(saved.filename)}`,
+      label: options.label,
+      source
+    });
+
+    return {
+      file: saved.file,
+      bytes: saved.bytes,
+      ...(saved.noteFile ? { noteFile: saved.noteFile } : {}),
+      source
+    };
   }
 
   private async handleToolCall(

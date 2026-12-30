@@ -38,7 +38,7 @@ import {
 } from '../lib/api';
 import { playConnectChime, unlockAudio } from '../lib/alerts';
 import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
-import { OmniRealtimeClient, type ToolConfirmRequest } from '../lib/omniClient';
+import { OmniRealtimeClient, type PhotoSavedEvent, type ToolConfirmRequest } from '../lib/omniClient';
 import { OmniVideoCapture, type CameraFacing, type VisionSource } from '../lib/omniVideo';
 import { MarimoOrb, type MarimoOrbState } from './MarimoOrb';
 import { ModalDialog } from './ModalDialog';
@@ -102,6 +102,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [statusError, setStatusError] = useState('');
   const [busyConflict, setBusyConflict] = useState(false);
   const [toolConfirm, setToolConfirm] = useState<ToolConfirmRequest | null>(null);
+  const [savedPhotoToast, setSavedPhotoToast] = useState<PhotoSavedEvent | null>(null);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -127,6 +128,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const lastCompletedTextRef = useRef('');
   const lastTurnCompletedAtRef = useRef(0);
   const captionHoldTimerRef = useRef<number | null>(null);
+  const photoToastTimerRef = useRef<number | null>(null);
   const captionScrollRef = useRef<HTMLDivElement | null>(null);
   const isSpeakingRef = useRef(false);
   const suppressConnectChimeRef = useRef(false);
@@ -185,6 +187,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     void refreshSessions('');
     return () => {
       clearCaptionHoldTimer();
+      if (photoToastTimerRef.current !== null) {
+        window.clearTimeout(photoToastTimerRef.current);
+      }
       stopAllMedia();
       clientRef.current?.disconnect();
     };
@@ -423,6 +428,20 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         }
       },
       onToolConfirmRequest: (req) => setToolConfirm(req),
+      onPhotoRequest: (requestId) => {
+        const snapshot = videoRef.current?.captureSnapshot() ?? null;
+        client.sendPhotoResponse(requestId, snapshot);
+      },
+      onPhotoSaved: (info) => {
+        setSavedPhotoToast(info);
+        if (photoToastTimerRef.current !== null) {
+          window.clearTimeout(photoToastTimerRef.current);
+        }
+        photoToastTimerRef.current = window.setTimeout(() => {
+          photoToastTimerRef.current = null;
+          setSavedPhotoToast(null);
+        }, 4500);
+      },
       onError: (code, msg) => {
         if (code === 'session_busy') {
           setBusyConflict(true);
@@ -717,6 +736,18 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       </header>
 
       {/* Main adaptive open-pond centerpiece */}
+      {savedPhotoToast && (
+        <div className="toast-pill photo-toast" role="status" aria-live="polite">
+          <img
+            src={savedPhotoToast.url}
+            alt={savedPhotoToast.label ? `Saved photo: ${savedPhotoToast.label}` : 'Saved photo'}
+            className="photo-toast__thumb"
+          />
+          <span>
+            Saved <code>{savedPhotoToast.file}</code>
+          </span>
+        </div>
+      )}
       <main className={`pond-stage${composerOpen ? ' has-drawer' : ''}${dueReminders.length > 0 ? ' has-whisper' : ''}`}>
         {dueReminders.length > 0 && (
           <button

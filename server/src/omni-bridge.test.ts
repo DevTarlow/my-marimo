@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import http from 'node:http';
-import { afterEach, describe, it } from 'node:test';
+import os from 'node:os';
+import path from 'node:path';
+import { after, afterEach, describe, it } from 'node:test';
 import WebSocket, { WebSocketServer } from 'ws';
-import { DEFAULT_SETTINGS, type AppSettings } from './config.js';
-import { McpManager } from './mcp.js';
-import {
+
+const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marimo-omni-test-'));
+process.env.MARIMO_DATA_DIR = tmpDir;
+
+const { DEFAULT_SETTINGS } = await import('./config.js');
+type AppSettings = import('./config.js').AppSettings;
+const { McpManager } = await import('./mcp.js');
+type McpManagerInstance = import('./mcp.js').McpManager;
+const {
   OmniBridgeManager,
   buildNormalizedSessionInit,
   wrapFcUpstreamEvent
-} from './omni-bridge.js';
-import { parseTextToolCall, runTextChatWithTools, type UnifiedTool } from './tools.js';
+} = await import('./omni-bridge.js');
+const { parseTextToolCall, runTextChatWithTools } = await import('./tools.js');
+type UnifiedTool = import('./tools.js').UnifiedTool;
+
+after(async () => {
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
 
 function createMockBackend(): Promise<{
   port: number;
@@ -430,7 +444,7 @@ describe('OmniBridgeManager', () => {
         }
       ],
       callTool: async () => 'Lichen OK'
-    } as unknown as McpManager;
+    } as unknown as McpManagerInstance;
 
     const bridge = new OmniBridgeManager({
       loadSettings: async () => settings,
@@ -478,6 +492,109 @@ describe('OmniBridgeManager', () => {
         (m.input as Record<string, unknown>)?.tool_call_id === 'tc_42'
     );
     assert.ok(sentResult);
+
+    client.close();
+    await new Promise((r) => setTimeout(r, 80));
+    client.terminate();
+    for (const c of wss.clients) c.terminate();
+    server.closeAllConnections?.();
+    await new Promise<void>((r) => wss.close(() => r()));
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  it('requests a fresh snapshot on take_photo and emits marimo.photo_saved', async () => {
+    const sampleJpegB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).toString('base64');
+    const receivedBackend: Array<Record<string, unknown>> = [];
+    const server = http.createServer((req, res) => {
+      if (req.url?.includes('/sessions/') && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+    });
+    const wss = new WebSocketServer({ server, path: '/backend' });
+    wss.on('connection', (ws) => {
+      ws.on('message', (data) => {
+        const msg = JSON.parse(String(data)) as Record<string, unknown>;
+        receivedBackend.push(msg);
+        if (msg.type === 'session.init') {
+          ws.send(JSON.stringify({ type: 'session.created', session_id: 'photo-sess-1', mode: 'full_duplex' }));
+          setTimeout(() => {
+            ws.send(
+              JSON.stringify({
+                type: 'response.tool_call.done',
+                tool_call_id: 'tc_photo',
+                call: { name: 'take_photo', arguments: { label: 'whiteboard', note: 'Sprint sketch' } }
+              })
+            );
+          }, 30);
+        }
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const bPort = (server.address() as { port: number }).port;
+
+    const settings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      runtimeMode: 'external-engine',
+      omniEngineUrl: `http://127.0.0.1:${bPort}`,
+      omniFcEnabled: true
+    };
+    const bridge = new OmniBridgeManager({
+      loadSettings: async () => settings,
+      loadMcpConfig: async () => ({ servers: [] }),
+      mcpManager: new McpManager(),
+      getManagedEngineUrl: () => null
+    });
+
+    proxyServer = http.createServer();
+    proxyServer.on('upgrade', (req, socket, head) => {
+      bridge.handleUpgrade(req, socket, head, 'local');
+    });
+    await new Promise<void>((r) => proxyServer?.listen(0, '127.0.0.1', () => r()));
+    const pPort = (proxyServer.address() as { port: number }).port;
+
+    const events: Array<Record<string, unknown>> = [];
+    const client = new WebSocket(`ws://127.0.0.1:${pPort}/ws/omni?mode=omni`);
+    client.on('message', (d) => {
+      const msg = JSON.parse(String(d)) as Record<string, unknown>;
+      events.push(msg);
+      if (msg.type === 'marimo.photo_request') {
+        client.send(
+          JSON.stringify({
+            type: 'marimo.photo_response',
+            request_id: msg.request_id,
+            image_base64: sampleJpegB64
+          })
+        );
+      }
+    });
+    await new Promise<void>((r) => client.once('open', () => r()));
+    client.send(JSON.stringify({ type: 'session.init', payload: { input_mode: 'omni', use_tts: true } }));
+
+    await new Promise((r) => setTimeout(r, 200));
+
+    const savedEvt = events.find((e) => e.type === 'marimo.photo_saved');
+    assert.ok(savedEvt, 'expected marimo.photo_saved event');
+    assert.equal(savedEvt.source, 'fresh');
+    assert.match(String(savedEvt.file), /^photos\/.*-whiteboard\.jpg$/);
+    assert.match(String(savedEvt.url), /^\/api\/photos\/.*-whiteboard\.jpg$/);
+
+    const diskPath = path.join(tmpDir, String(savedEvt.file));
+    const stat = await fs.stat(diskPath);
+    assert.ok(stat.size > 0);
+
+    const sentResult = receivedBackend.find(
+      (m) =>
+        m.type === 'input.append' &&
+        (m.input as Record<string, unknown>)?.type === 'tool_result' &&
+        (m.input as Record<string, unknown>)?.tool_call_id === 'tc_photo'
+    );
+    assert.ok(sentResult, 'expected tool_result sent back to backend');
+    assert.match(String((sentResult.input as Record<string, unknown>).content), /Saved photo to data\/photos\/.*fresh frame/);
 
     client.close();
     await new Promise((r) => setTimeout(r, 80));

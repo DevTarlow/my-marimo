@@ -9,6 +9,13 @@ export interface ToolConfirmRequest {
   arguments: Record<string, unknown>;
 }
 
+export interface PhotoSavedEvent {
+  file: string;
+  url: string;
+  label?: string;
+  source: 'fresh' | 'cached';
+}
+
 export interface OmniClientCallbacks {
   onSessionCreated?: (info: { sessionId: string; chatId: string; modality: 'audio' | 'omni'; fcEnabled: boolean }) => void;
   onTextDelta?: (text: string, responseId?: string) => void;
@@ -17,6 +24,8 @@ export interface OmniClientCallbacks {
   onResponseDone?: (text: string, responseId?: string) => void;
   onToolConfirmRequest?: (req: ToolConfirmRequest) => void;
   onToolResult?: (info: { toolCallId: string; toolName: string; status: string; result: string }) => void;
+  onPhotoRequest?: (requestId: string) => void;
+  onPhotoSaved?: (info: PhotoSavedEvent) => void;
   onError?: (code: string, message: string) => void;
   onClosed?: (reason: string, chatId?: string) => void;
 }
@@ -96,6 +105,17 @@ export class OmniRealtimeClient {
         type: 'marimo.tool_confirm',
         tool_call_id: toolCallId,
         decision
+      })
+    );
+  }
+
+  sendPhotoResponse(requestId: string, imageBase64: string | null): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(
+      JSON.stringify({
+        type: 'marimo.photo_response',
+        request_id: requestId,
+        image_base64: imageBase64
       })
     );
   }
@@ -195,6 +215,24 @@ export class OmniRealtimeClient {
         serverName: typeof event.server_name === 'string' ? event.server_name : undefined,
         source: event.source === 'mcp' ? 'mcp' : 'builtin',
         arguments: (event.arguments as Record<string, unknown>) ?? {}
+      });
+      return;
+    }
+
+    if (type === 'marimo.photo_request') {
+      const requestId = String(event.request_id ?? '');
+      if (requestId) {
+        this.callbacks.onPhotoRequest?.(requestId);
+      }
+      return;
+    }
+
+    if (type === 'marimo.photo_saved') {
+      this.callbacks.onPhotoSaved?.({
+        file: String(event.file ?? ''),
+        url: String(event.url ?? ''),
+        label: typeof event.label === 'string' ? event.label : undefined,
+        source: event.source === 'cached' ? 'cached' : 'fresh'
       });
       return;
     }

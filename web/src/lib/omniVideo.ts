@@ -137,6 +137,34 @@ export class OmniVideoCapture {
     return this.lastFrameB64;
   }
 
+  /** Capture a fresh higher-resolution JPEG snapshot without disturbing the 640px live stream cadence. */
+  captureSnapshot(maxEdgePx = 1600, quality = 0.9): string | null {
+    const v = this.video;
+    const ended = this.stream?.getVideoTracks().every((t) => t.readyState === 'ended');
+    if (!this.stream || !v || ended || !v.videoWidth || !v.videoHeight) {
+      return this.lastFrameB64;
+    }
+    const vw = v.videoWidth;
+    const vh = v.videoHeight;
+    const scale = Math.min(1, maxEdgePx / Math.max(vw, vh));
+    const w = Math.max(1, Math.round(vw * scale));
+    const h = Math.max(1, Math.round(vh * scale));
+    const snapCanvas = document.createElement('canvas');
+    snapCanvas.width = w;
+    snapCanvas.height = h;
+    const ctx = snapCanvas.getContext('2d');
+    if (!ctx) return this.lastFrameB64;
+    ctx.save();
+    if (this.isMirror()) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(v, 0, 0, w, h);
+    ctx.restore();
+    const dataUrl = snapCanvas.toDataURL('image/jpeg', quality);
+    return dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+  }
+
   stop(): void {
     if (this.video) {
       this.video.srcObject = null;

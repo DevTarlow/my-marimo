@@ -172,3 +172,59 @@ describe('buildOmniSystemPrompt language directive', () => {
     assert.match(live, /^## Language\nAlways understand and reply strictly in English/);
   });
 });
+
+describe('list_notes, snooze_reminder, and take_photo tools', () => {
+  it('lists core files and recent daily notes newest-first with limit', async () => {
+    await memory.writeMemoryFile('notes/2026-12-27.md', '# Day 27\n');
+    await memory.writeMemoryFile('notes/2026-12-28.md', '# Day 28\n');
+    await memory.writeMemoryFile('notes/2026-12-29.md', '# Day 29\n');
+
+    const listTool = tools.getBuiltinTools().find((t) => t.name === 'list_notes');
+    assert.ok(listTool, 'list_notes tool should exist');
+
+    const out = await listTool.execute({ limit: 2, includeCore: true });
+    assert.match(out, /SOUL\.md/);
+    assert.match(out, /notes\/2026-12-29\.md/);
+    assert.match(out, /notes\/2026-12-28\.md/);
+    assert.doesNotMatch(out, /notes\/2026-12-27\.md/);
+    assert.match(out, /1 older daily notes/);
+  });
+
+  it('snoozes a unique active reminder and refuses ambiguous matches', async () => {
+    const initial = '# Reminders\n\n- [ ] Stretch break\n- [ ] Buy tea\n- [ ] Buy coffee\n';
+    await memory.writeMemoryFile('REMINDERS.md', initial);
+
+    const snoozeTool = tools.getBuiltinTools().find((t) => t.name === 'snooze_reminder');
+    assert.ok(snoozeTool, 'snooze_reminder tool should exist');
+
+    const ambig = await snoozeTool.execute({ query: 'buy', minutes: 30 });
+    assert.ok(ambig.startsWith(tools.AMBIGUOUS_REMINDER_PREFIX));
+    assert.equal(await fs.readFile(remindersPath, 'utf8'), initial);
+
+    const ok = await snoozeTool.execute({ query: 'stretch', minutes: 20 });
+    assert.match(ok, /^Snoozed reminder in REMINDERS\.md to @\d{4}-\d{2}-\d{2} \d{2}:\d{2}:/);
+    const updated = await fs.readFile(remindersPath, 'utf8');
+    assert.match(updated, /- \[ \] Stretch break @\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  });
+
+  it('handles take_photo when no stream is active and when capturePhoto succeeds', async () => {
+    const withoutStream = tools.getBuiltinTools().find((t) => t.name === 'take_photo');
+    assert.ok(withoutStream, 'take_photo tool should exist');
+    const unavailable = await withoutStream.execute({ label: 'desk' });
+    assert.match(unavailable, /No active camera or screen stream/);
+
+    const withStream = tools
+      .getBuiltinTools({
+        capturePhoto: async (opts) => ({
+          file: `photos/mock-${opts.label}.jpg`,
+          bytes: 4096,
+          noteFile: 'notes/2026-12-29.md',
+          source: 'fresh'
+        })
+      })
+      .find((t) => t.name === 'take_photo');
+    assert.ok(withStream);
+    const saved = await withStream.execute({ label: 'desk' });
+    assert.equal(saved, 'Saved photo to data/photos/mock-desk.jpg (4 KB, fresh frame) and logged it in notes/2026-12-29.md.');
+  });
+});

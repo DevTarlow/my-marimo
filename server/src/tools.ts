@@ -5,6 +5,7 @@ import {
   appendReminder,
   appendVoiceCue,
   getLocalDateString,
+  listMemoryFiles,
   readMemoryFile,
   removePinnedMemory,
   removeReminder,
@@ -15,7 +16,23 @@ import {
 } from './memory.js';
 import type { McpConfig } from './config.js';
 import type { McpManager, McpServerStatus } from './mcp.js';
+import { snoozeReminder } from './reminders.js';
 import { listSkills, loadSkillByName } from './skills.js';
+
+export interface CapturedPhotoInfo {
+  file: string;
+  bytes: number;
+  noteFile?: string;
+  source: 'fresh' | 'cached';
+}
+
+export interface BuiltinToolContext {
+  capturePhoto?: (options: {
+    label?: string;
+    note?: string;
+    saveNote?: boolean;
+  }) => Promise<CapturedPhotoInfo | null>;
+}
 
 export interface UnifiedTool {
   name: string;
@@ -58,7 +75,7 @@ function formatRemoveResult(
   return `Removed ${singularLabel} from ${result.file}: ${result.entry}`;
 }
 
-export function getBuiltinTools(): UnifiedTool[] {
+export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
   return [
     {
       name: 'jot_note',
@@ -243,6 +260,140 @@ export function getBuiltinTools(): UnifiedTool[] {
         resultText.startsWith('Marked reminder as ') ? 'REMINDERS.md' : undefined
     },
     {
+      name: 'snooze_reminder',
+      displayName: 'snooze_reminder',
+      description:
+        "Push a single active reminder in Marimo's local REMINDERS.md forward by a number of minutes (default 15) without removing and re-adding it. If multiple reminders match, stop and ask the user which one they meant.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Text or substring uniquely matching a single active reminder task.'
+          },
+          minutes: {
+            type: 'number',
+            description: 'Minutes to snooze forward (default 15, between 1 and 10080).'
+          }
+        },
+        required: ['query'],
+        additionalProperties: false
+      },
+      source: 'builtin',
+      requireConfirm: false,
+      execute: async (args) => {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (!query) {
+          return 'Error: "query" is required.';
+        }
+        const rawMinutes = typeof args.minutes === 'number' && Number.isFinite(args.minutes) ? args.minutes : 15;
+        const minutes = Math.round(Math.min(10_080, Math.max(1, rawMinutes)));
+        const result = await snoozeReminder(query, minutes);
+        if (result.status === 'not_found') {
+          return `No active reminder matching "${query}" found in ${result.file}.`;
+        }
+        if (result.status === 'ambiguous') {
+          return `${AMBIGUOUS_REMINDER_PREFIX} ${result.matches.length} reminders match "${query}". No changes were made. Do not call snooze_reminder again in this turn; ask the user which specific reminder to snooze:\n${result.matches.join('\n')}`;
+        }
+        return `Snoozed reminder in ${result.file} to @${result.dueLabel}: ${result.entry}`;
+      },
+      getWrittenFile: (resultText) =>
+        resultText.startsWith('Snoozed reminder in REMINDERS.md') ? 'REMINDERS.md' : undefined
+    },
+    {
+      name: 'list_notes',
+      displayName: 'list_notes',
+      description:
+        "List Marimo's local Markdown files (core files plus recent daily notes in notes/YYYY-MM-DD.md, newest first). Local Marimo memory only.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          limit: {
+            type: 'number',
+            description: 'Maximum number of recent daily notes to list (default 14, between 1 and 60).'
+          },
+          includeCore: {
+            type: 'boolean',
+            description: 'Include SOUL.md, MEMORY.md, VOICE.md, and REMINDERS.md (default true).'
+          }
+        },
+        additionalProperties: false
+      },
+      source: 'builtin',
+      requireConfirm: false,
+      execute: async (args) => {
+        const rawLimit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? args.limit : 14;
+        const limit = Math.round(Math.min(60, Math.max(1, rawLimit)));
+        const includeCore = typeof args.includeCore === 'boolean' ? args.includeCore : true;
+        const files = await listMemoryFiles();
+        const core = files.filter((f) => f.kind === 'core');
+        const notes = files.filter((f) => f.kind === 'note');
+        const shownNotes = notes.slice(0, limit);
+        const lines: string[] = [];
+
+        if (includeCore) {
+          lines.push('Core files:');
+          for (const entry of core) {
+            lines.push(`- ${entry.path}`);
+          }
+        }
+        if (shownNotes.length === 0) {
+          lines.push(includeCore ? '\nDaily notes: (none yet)' : 'Daily notes: (none yet)');
+        } else {
+          const heading = includeCore ? '\nDaily notes (newest first):' : 'Daily notes (newest first):';
+          lines.push(heading);
+          for (const entry of shownNotes) {
+            lines.push(`- ${entry.path}`);
+          }
+          if (notes.length > shownNotes.length) {
+            lines.push(`...and ${notes.length - shownNotes.length} older daily notes.`);
+          }
+        }
+        return lines.join('\n');
+      }
+    },
+    {
+      name: 'take_photo',
+      displayName: 'take_photo',
+      description:
+        "Save a snapshot from the active live camera or screen-share stream to Marimo's local data/photos/ folder and optionally log it in today's daily note. Requires an active live video/screen call.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          label: {
+            type: 'string',
+            description: 'Short optional label for the filename (e.g. "whiteboard", "receipt", "plant").'
+          },
+          note: {
+            type: 'string',
+            description: 'Optional description to include alongside the saved photo in today’s daily note.'
+          },
+          saveNote: {
+            type: 'boolean',
+            description: 'Log the saved photo path in today’s daily note (default true).'
+          }
+        },
+        additionalProperties: false
+      },
+      source: 'builtin',
+      requireConfirm: false,
+      execute: async (args) => {
+        if (!context?.capturePhoto) {
+          return 'No active camera or screen stream is available. Turn on camera or screen share during a live video call to take a photo.';
+        }
+        const label = typeof args.label === 'string' ? args.label.trim() : undefined;
+        const note = typeof args.note === 'string' ? args.note.trim() : undefined;
+        const saveNote = typeof args.saveNote === 'boolean' ? args.saveNote : true;
+        const saved = await context.capturePhoto({ label, note, saveNote });
+        if (!saved) {
+          return 'No camera or screen frame is available right now. Ask the user to turn on their camera or screen share first.';
+        }
+        const kb = Math.max(1, Math.round(saved.bytes / 1024));
+        const notePart = saved.noteFile ? ` and logged it in ${saved.noteFile}` : '';
+        return `Saved photo to data/${saved.file} (${kb} KB, ${saved.source} frame)${notePart}.`;
+      }
+    },
+    {
       name: 'remove_reminder',
       displayName: 'remove_reminder',
       description: "Remove a reminder line from Marimo's local REMINDERS.md by matching its text.",
@@ -395,9 +546,10 @@ export function getBuiltinTools(): UnifiedTool[] {
 
 export function getActiveTools(
   mcpManager: Pick<McpManager, 'getStatuses' | 'callTool'>,
-  mcpConfig: McpConfig
+  mcpConfig: McpConfig,
+  context?: BuiltinToolContext
 ): UnifiedTool[] {
-  const builtins = getBuiltinTools();
+  const builtins = getBuiltinTools(context);
   // Reserve built-in tool names first so colliding MCP tools are prefixed instead of renaming built-ins.
   const usedNames = new Set(builtins.map((t) => t.name));
   const mcpTools: UnifiedTool[] = [];
@@ -484,7 +636,7 @@ export function formatMcpRoutingSection(
   return [
     '## Tool Routing & Connected MCP Servers',
     '- Prefer connected MCP tools whenever the user names or refers to an external app, service, or dashboard matching an MCP server or its instructions.',
-    '- Use Marimo\'s built-in local Markdown tools (`jot_note`, `read_notes`, `add_reminder`, `complete_reminder`, `remove_reminder`, `remove_memory`, `search_notes`) only for Marimo\'s own local files (`MEMORY.md`, `REMINDERS.md`, `notes/YYYY-MM-DD.md`), or when no connected MCP tool applies.',
+    '- Use Marimo\'s built-in local Markdown tools (`jot_note`, `read_notes`, `list_notes`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `remove_reminder`, `remove_memory`, `search_notes`, `take_photo`) only for Marimo\'s own local files (`MEMORY.md`, `REMINDERS.md`, `notes/YYYY-MM-DD.md`, `photos/`), or when no connected MCP tool applies.',
     '- Connected MCP servers:',
     ...serverLines
   ].join('\n');

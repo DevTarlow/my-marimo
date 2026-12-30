@@ -79,17 +79,20 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 
 ## Built-in Tools & Skills
 
-All tools and skills are gated behind **`omniFcEnabled`** (off by default under **Settings → Audio & Video** so live speech stays smooth on consumer GPUs). When enabled, Marimo exposes 8 built-in local tools (no confirmation prompt) alongside any connected MCP servers:
+All tools and skills are gated behind **`omniFcEnabled`** (off by default under **Settings → Audio & Video** so live speech stays smooth on consumer GPUs). When enabled, Marimo exposes 11 built-in local tools (no confirmation prompt) alongside any connected MCP servers:
 
 | Tool | What it does |
 |---|---|
 | `jot_note` | Appends a timestamped entry to `notes/YYYY-MM-DD.md`, saves a pinned fact to `MEMORY.md`, or saves a style preference to `VOICE.md`. |
 | `read_notes` | Reads `today`, a specific `YYYY-MM-DD` daily note, `MEMORY.md`, `VOICE.md`, or `REMINDERS.md`. |
+| `list_notes` | Lists core Markdown files and recent daily notes (`notes/YYYY-MM-DD.md`, newest first). |
 | `search_notes` | Ranked keyword search across Markdown memory files and saved chat threads. |
 | `add_reminder` | Appends a `- [ ]` task to `REMINDERS.md`, optionally with `@YYYY-MM-DD HH:MM` for timed alerts. |
 | `complete_reminder` | Marks a uniquely matched reminder done (`- [x]`) or not done (`- [ ]`); asks instead of guessing on ambiguous matches. |
+| `snooze_reminder` | Pushes a uniquely matched active reminder forward by a number of minutes (default 15); asks instead of guessing on ambiguous matches. |
 | `remove_reminder` | Removes a matched reminder line from `REMINDERS.md`. |
 | `remove_memory` | Removes a matched pinned fact from `MEMORY.md` or style cue from `VOICE.md`. |
+| `take_photo` | Saves a snapshot from the active live camera or screen share to `data/photos/` (requesting a fresh high-res frame when available, falling back to the last streamed frame) and optionally logs it in today's daily note. |
 | `load_skill` | Loads the full `SKILL.md` instructions for a skill in `data/skills/`. |
 
 - **External MCP tools:** Stdio and Streamable HTTP servers configured in `data/mcp.json` (template in `data/mcp.example.json`) expose their enabled tools alongside the built-ins (listed first so external integrations are not overshadowed). Per-server `requireConfirm` and `toolConfirmOverrides` prompt with `Allow` / `Always allow` / `Deny` cards during live voice/video calls; typed `turn_based` chat skips tools that still require confirmation.
@@ -120,6 +123,7 @@ Everything Marimo knows lives in `data/` (gitignored except `data/mcp.example.js
 - `REMINDERS.md`: Markdown checklist (`@YYYY-MM-DD HH:MM` triggers banners, notifications, and chime when not in a live call).
 - `reminder-state.json`: tracks already-notified reminders.
 - `notes/YYYY-MM-DD.md`: daily notes and reflection wrap-ups.
+- `photos/*.jpg|png`: camera/screen snapshots saved by `take_photo` during live video calls (served via `/api/photos/:filename`).
 - `chats/*.json`: persistent conversation threads (tagged `voice`, `omni`, or `text`).
 - `models/MiniCPM-o-5_5/`: 10-file GGUF model pack (root model + `vision/`, `audio/`, `tts/`, `token2wav-gguf/`).
 - `bin/llama-omni-server`: optional locally built/installed omni engine binary.

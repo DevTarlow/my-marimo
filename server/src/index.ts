@@ -56,6 +56,7 @@ import {
   checkOmniBackendStatus
 } from './omni-bridge.js';
 import { isAllowedOrigin } from './origin.js';
+import { resolveSafePhotoPath } from './photos.js';
 import {
   applyReflectionSelections,
   generateReflection,
@@ -581,6 +582,27 @@ app.post('/api/reminders/snooze', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }
+});
+
+app.get('/api/photos/:filename', async (req, res) => {
+  let fullPath: string;
+  try {
+    fullPath = resolveSafePhotoPath(String(req.params.filename ?? ''));
+  } catch {
+    res.status(400).json({ error: 'Invalid photo filename.' });
+    return;
+  }
+  try {
+    await fs.promises.access(fullPath);
+  } catch {
+    res.status(404).json({ error: 'Photo not found.' });
+    return;
+  }
+  const contentType = fullPath.endsWith('.png') ? 'image/png' : 'image/jpeg';
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(fullPath);
 });
 
 app.get('/api/greeting', async (_req, res) => {
