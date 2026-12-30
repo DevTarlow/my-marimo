@@ -77,6 +77,26 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 
 ---
 
+## Built-in Tools & Skills
+
+All tools and skills are gated behind **`omniFcEnabled`** (off by default under **Settings → Audio & Video** so live speech stays smooth on consumer GPUs). When enabled, Marimo exposes 8 built-in local tools (no confirmation prompt) alongside any connected MCP servers:
+
+| Tool | What it does |
+|---|---|
+| `jot_note` | Appends a timestamped entry to `notes/YYYY-MM-DD.md`, saves a pinned fact to `MEMORY.md`, or saves a style preference to `VOICE.md`. |
+| `read_notes` | Reads `today`, a specific `YYYY-MM-DD` daily note, `MEMORY.md`, `VOICE.md`, or `REMINDERS.md`. |
+| `search_notes` | Ranked keyword search across Markdown memory files and saved chat threads. |
+| `add_reminder` | Appends a `- [ ]` task to `REMINDERS.md`, optionally with `@YYYY-MM-DD HH:MM` for timed alerts. |
+| `complete_reminder` | Marks a uniquely matched reminder done (`- [x]`) or not done (`- [ ]`); asks instead of guessing on ambiguous matches. |
+| `remove_reminder` | Removes a matched reminder line from `REMINDERS.md`. |
+| `remove_memory` | Removes a matched pinned fact from `MEMORY.md` or style cue from `VOICE.md`. |
+| `load_skill` | Loads the full `SKILL.md` instructions for a skill in `data/skills/`. |
+
+- **External MCP tools:** Stdio and Streamable HTTP servers configured in `data/mcp.json` (template in `data/mcp.example.json`) expose their enabled tools alongside the built-ins (listed first so external integrations are not overshadowed). Per-server `requireConfirm` and `toolConfirmOverrides` prompt with `Allow` / `Always allow` / `Deny` cards during live voice/video calls; typed `turn_based` chat skips tools that still require confirmation.
+- **On-demand skills:** Skills are Markdown workflows (`data/skills/<name>/SKILL.md` with `name` and `description` frontmatter). Only each skill's name and description are added to the prompt; full instructions load when Marimo calls `load_skill`. Starter templates (`daily-review`, `meeting-notes`) live in `skills.example/` — copy any folder into `data/skills/` to activate it. Personal skills stay private in gitignored `data/skills/`.
+
+---
+
 ## Configuration
 
 | Variable or file | Default | Meaning |
