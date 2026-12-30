@@ -20,6 +20,14 @@
   --moss-glow: rgba(94, 152, 86, 0.28);
   --caustic-a: rgba(151, 194, 134, 0.26);
   --caustic-b: rgba(114, 168, 152, 0.22);
+  --water-back-top: rgba(112, 174, 156, 0.34);
+  --water-back-bottom: rgba(48, 108, 92, 0.44);
+  --water-front-top: rgba(146, 206, 190, 0.30);
+  --water-front-bottom: rgba(54, 118, 98, 0.42);
+  --water-crest: rgba(255, 255, 255, 0.86);
+  --water-synth: rgba(74, 164, 132, 0.72);
+  --water-caustic: rgba(232, 255, 245, 0.48);
+  --water-bubble: rgba(255, 255, 255, 0.78);
   --danger: #b4433f;
   --danger-bg: rgba(180, 67, 63, 0.11);
   --amber: #b37a1d;
@@ -57,6 +65,14 @@
   --moss-glow: rgba(112, 178, 108, 0.32);
   --caustic-a: rgba(84, 140, 88, 0.18);
   --caustic-b: rgba(58, 118, 110, 0.16);
+  --water-back-top: rgba(64, 138, 120, 0.38);
+  --water-back-bottom: rgba(16, 56, 48, 0.56);
+  --water-front-top: rgba(96, 184, 158, 0.30);
+  --water-front-bottom: rgba(22, 68, 56, 0.48);
+  --water-crest: rgba(190, 248, 226, 0.80);
+  --water-synth: rgba(124, 228, 180, 0.78);
+  --water-caustic: rgba(144, 236, 196, 0.28);
+  --water-bubble: rgba(210, 252, 234, 0.68);
   --danger: #e27873;
   --danger-bg: rgba(226, 120, 115, 0.16);
   --amber: #e2b45a;
@@ -411,7 +427,9 @@ code {
 
 .moss-orb--speaking .moss-orb__ripple--inner,
 .moss-orb--connecting .moss-orb__ripple--inner {
-  animation: pondRipple 2s ease-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pondRipple 2s ease-out infinite;
+  }
 }
 
 @keyframes pondRipple {
@@ -432,21 +450,28 @@ code {
   border-radius: 50%;
   overflow: hidden;
   border: 1.5px solid var(--border-strong);
-  background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.35), rgba(61, 107, 78, 0.18) 65%, rgba(20, 42, 26, 0.38));
+  background: radial-gradient(
+    circle at 32% 20%,
+    rgba(255, 255, 255, 0.42),
+    rgba(198, 224, 212, 0.14) 54%,
+    rgba(28, 56, 42, 0.24)
+  );
   box-shadow:
-    inset 0 10px 28px rgba(255, 255, 255, 0.28),
-    inset 0 -16px 32px rgba(18, 38, 22, 0.26),
+    inset 0 10px 26px rgba(255, 255, 255, 0.34),
+    inset 0 -16px 30px rgba(18, 44, 34, 0.26),
     var(--shadow-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: scale(calc(1 + var(--orb-amp) * 0.08));
-  transition: transform 0.12s ease-out, filter 0.3s ease;
+  transform: scale(calc(1 + var(--orb-amp) * 0.06));
+  transition: transform 0.14s ease-out, filter 0.3s ease;
 }
 
 .moss-orb--listening .moss-orb__vessel,
 .moss-orb--speaking .moss-orb__vessel {
-  animation: orbFloat 5.6s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: orbFloat 5.6s ease-in-out infinite;
+  }
 }
 
 .moss-orb--sleepy .moss-orb__vessel {
@@ -467,6 +492,7 @@ code {
   position: absolute;
   bottom: 8%;
   right: 8%;
+  z-index: 6;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -480,29 +506,21 @@ code {
 }
 
 .moss-orb--thinking .moss-orb__vessel {
-  animation: orbThink 1.9s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: orbThink 2.2s ease-in-out infinite;
+  }
 }
 
 .moss-orb--thinking .moss-orb__glow {
-  animation: orbThinkGlow 1.9s ease-in-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: orbThinkGlow 2.2s ease-in-out infinite;
+  }
 }
 
 .moss-orb--thinking .moss-orb__ripple--inner {
-  animation: pondRipple 2.4s ease-out infinite;
-}
-
-.moss-orb--thinking .moss-orb__bubble--a {
-  animation-duration: 2.2s;
-}
-
-.moss-orb--thinking .moss-orb__bubble--b {
-  animation-duration: 2.6s;
-  animation-delay: 0.4s;
-}
-
-.moss-orb--thinking .moss-orb__bubble--c {
-  animation-duration: 1.9s;
-  animation-delay: 0.2s;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pondRipple 2.4s ease-out infinite;
+  }
 }
 
 @keyframes orbFloat {
@@ -511,21 +529,19 @@ code {
     translate: 0 0;
   }
   50% {
-    translate: 0 -6px;
+    translate: 0 -5px;
   }
 }
 
 @keyframes orbThink {
   0%,
   100% {
-    scale: 0.97;
+    scale: 0.98;
     translate: 0 2px;
-    rotate: -2deg;
   }
   50% {
-    scale: 1.04;
-    translate: 0 -7px;
-    rotate: 2deg;
+    scale: 1.03;
+    translate: 0 -6px;
   }
 }
 
@@ -541,75 +557,56 @@ code {
   }
 }
 
+.moss-orb__water {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.moss-orb__water--back {
+  z-index: 1;
+}
+
 .moss-orb__logo {
-  width: 82%;
-  height: 82%;
-  object-fit: cover;
-  border-radius: 50%;
+  position: relative;
+  z-index: 2;
+  width: 74%;
+  height: 74%;
+  margin-top: 2%;
+  object-fit: contain;
   user-select: none;
+  will-change: transform;
+  filter: drop-shadow(0 6px 10px rgba(20, 48, 34, 0.2));
+}
+
+.moss-orb__water--front {
+  z-index: 3;
 }
 
 .moss-orb__meniscus {
   position: absolute;
   inset: 0;
+  z-index: 4;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 255, 255, 0.14),
+    inset 0 -10px 18px rgba(14, 40, 30, 0.18);
   pointer-events: none;
 }
 
 .moss-orb__sheen {
   position: absolute;
-  top: 10%;
-  left: 16%;
-  width: 42%;
+  top: 8%;
+  left: 15%;
+  z-index: 5;
+  width: 44%;
   height: 22%;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.48), transparent 72%);
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.56), transparent 72%);
   transform: rotate(-22deg);
   pointer-events: none;
-}
-
-.moss-orb__bubble {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.52);
-  pointer-events: none;
-}
-
-.moss-orb__bubble--a {
-  width: 7px;
-  height: 7px;
-  top: 16%;
-  right: 12%;
-  animation: bubbleRise 6s ease-in-out infinite;
-}
-
-.moss-orb__bubble--b {
-  width: 5px;
-  height: 5px;
-  bottom: 24%;
-  left: 8%;
-  animation: bubbleRise 7.5s ease-in-out 1.2s infinite;
-}
-
-.moss-orb__bubble--c {
-  width: 4px;
-  height: 4px;
-  top: 34%;
-  left: 14%;
-  animation: bubbleRise 5.4s ease-in-out 0.6s infinite;
-}
-
-@keyframes bubbleRise {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.45;
-  }
-  50% {
-    transform: translateY(-10px);
-    opacity: 0.9;
-  }
 }
 
 .moss-orb__due-dot {
@@ -1910,10 +1907,6 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .pond-caustics,
-  .moss-orb__vessel,
-  .moss-orb__glow,
-  .moss-orb__bubble,
-  .moss-orb__ripple,
   .speech-bubble,
   .thinking-dots span {
     animation: none !important;

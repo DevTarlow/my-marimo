@@ -68,7 +68,7 @@ sections and voice; leave untouched prose alone.
 - `server/src/config.ts`: Omni-first settings and MCP config types, defaults, sanitizers, and `toPublicSettings` key masking.
 - `web/src/App.tsx`: Thin SPA shell wiring `LiveStage`, `PairingScreen`, `MemoryDrawer`, `SettingsModal`, `OnboardingModal`, due-reminder polling, and Light/Dark Moss themes.
 - `web/src/components/LiveStage.tsx`: Original adaptive pond stage with living `MarimoOrb`, camera/screen pip, fading live captions, floating bottom dock, slide-over Sessions drawer, inline composer/transcript sheet, tool confirmation card, and Help modal.
-- `web/src/components/MarimoOrb.tsx`: Audio-reactive living moss-ball presence (`marimo-logo.png` + organic ripples & breathing animations).
+- `web/src/components/MarimoOrb.tsx`: Audio-reactive glass terrarium moss-ball presence (`marimo-logo.png` floating in dual-layer canvas water with swooshing slosh physics, synthesizer surface waves, rising oxygen bubbles, and reduced-motion static fallback).
 - `web/src/components/PairingScreen.tsx`: Mobile-friendly 6-digit PIN pairing gate for LAN HTTPS clients.
 - `web/src/components/ModalDialog.tsx`: Native `<dialog>` modal wrapper with `showModal()`, `closedby="any"`, Safari pointerdown/up fallback, and scroll containment.
 - `web/src/components/SessionsDrawer.tsx`: Native `<dialog>` scroll-snap swipe drawer for saved conversation sessions.
