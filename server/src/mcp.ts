@@ -128,7 +128,7 @@ export class McpManager {
 
   private async connectServer(server: McpServerConfig): Promise<void> {
     const client = new Client(
-      { name: 'my-marimo', version: '0.5.1' },
+      { name: 'my-marimo', version: '0.5.2' },
       { capabilities: {} }
     );
 

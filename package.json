@@ -1,6 +1,6 @@
 {
   "name": "my-marimo",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "My Marimo (MiniCPM-o 5.5 Edition) - calm, local-first omni assistant",
   "workspaces": [
