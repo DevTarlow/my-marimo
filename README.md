@@ -6,7 +6,7 @@
 
 > **Note:** This project is under active development and evolving rapidly. Building in public — expect lots of bugs right now while I build things out.
 
-A calm, local-first **omni assistant** built for **OpenBMB `MiniCPM-o 5.5`** — able to **listen, see, and speak in real time** (with natural interruption, camera/screen vision, and live captions) while keeping all memory in plain Markdown files you own. Runs from a single URL across desktop browsers, installed PWAs, and phones on your local network.
+A calm, local-first **personal utility omni assistant** built specifically for **OpenBMB `MiniCPM-o 5.5`** — a voice-first front end for daily planning, notes, reminders, photos, and opt-in external integrations (MCP) that can **listen, see, and speak in real time** (with natural interruption, camera/screen vision, and live captions) while keeping all memory in plain Markdown files you own. Runs from a single URL across desktop browsers, installed PWAs, and phones on your local network.
 
 - **Zero Python required:** Native Node/TS Express 5 + `ws` bridge replaces external Python gateway/worker scripts.
 - **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/VOICE.md`, `data/REMINDERS.md`, `data/notes/YYYY-MM-DD.md`, and persistent `data/chats/*.json`.
@@ -18,10 +18,10 @@ A calm, local-first **omni assistant** built for **OpenBMB `MiniCPM-o 5.5`** —
 ## Requirements
 
 - **Node.js** `^20.19.0` or `>=22.12.0` (Vite 8 range).
-- **A `MiniCPM-o 5.5` backend**, any of:
-  1. An existing realtime WebSocket gateway (`ws://127.0.0.1:8066/v1/realtime` or hosted API such as ModelBest).
-  2. An already-running `llama-omni-server` (`http://127.0.0.1:19095`).
-  3. **Managed local runtime:** `llama-omni-server` (`npm run fetch:omni`) plus the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack (**~23.3 GB disk**, **32 GB+ RAM** or **24 GB+ VRAM / unified memory** recommended; runs on 12 GB NVIDIA GPUs with `-ncmoe 35` MoE CPU offloading).
+- **A `MiniCPM-o 5.5` backend** (direct `llama-omni-server` is the primary target):
+  1. **Already-running `llama-omni-server`** (`http://127.0.0.1:19095`) — recommended external engine path.
+  2. **Managed local runtime:** `llama-omni-server` (`npm run fetch:omni`) plus the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack (**~23.3 GB disk**, **32 GB+ RAM** or **24 GB+ VRAM / unified memory** recommended; runs on 12 GB NVIDIA GPUs with `-ncmoe 35` MoE CPU offloading).
+  3. **Compatibility option — Realtime WebSocket gateway / API:** An existing `ws://127.0.0.1:8066/v1/realtime` gateway or hosted API such as ModelBest.
 - **OpenSSL** (only needed if you enable optional LAN HTTPS mode for phone access).
 
 ---
@@ -51,9 +51,9 @@ Open `http://127.0.0.1:3456`. You can install it as a standalone PWA window in C
 
 On first load, the 3-step setup wizard checks your hardware and lets you pick:
 
-1. **Realtime Gateway / API:** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side).
-2. **External `llama-omni-server`:** Point directly at `http://127.0.0.1:19095` — My Marimo's Node WebSocket bridge speaks `/backend` natively.
-3. **Managed Local Runtime:** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Backend & Models** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
+1. **External `llama-omni-server` (primary):** Point directly at `http://127.0.0.1:19095` — My Marimo's Node WebSocket bridge speaks `/backend` natively.
+2. **Managed Local Runtime (primary):** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Backend & Models** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
+3. **Realtime Gateway / API (compatibility):** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side). Note: `data/settings.json` currently still defaults to `external-gateway` until that default is updated in a follow-up change.
 
 ### Optional: Build `llama-omni-server`
 
@@ -74,6 +74,8 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 3. Click **Start pairing** to generate a single-use 6-digit PIN (valid 5 minutes).
 4. Open `https://<host-lan-ip>:9530/` on your phone, accept the local self-signed certificate warning once, and enter the PIN.
 5. Paired devices receive an `HttpOnly; Secure; SameSite=Lax` token cookie (SHA-256 hashed in `data/lan-devices.json`) and can be revoked anytime from Settings. Admin routes (runtime controls, LAN toggle, raw MCP config editing, raw API key updates) remain loopback-only; paired devices can still toggle and refresh existing MCP servers.
+
+Beyond same-Wi-Fi LAN pairing, bring-your-own private remote access via **Tailscale** or **Cloudflare Tunnel / Access** is planned later on top of the single-user device-auth model. My Marimo will not ship a hosted relay, add multi-user accounts, or expose unauthenticated loopback directly to the internet.
 
 ---
 
@@ -96,7 +98,7 @@ All tools and skills are gated behind **`omniFcEnabled`** (off by default under 
 | `load_skill` | Loads the full `SKILL.md` instructions for a skill in `data/skills/`. |
 
 - **External MCP tools:** Stdio and Streamable HTTP servers configured in `data/mcp.json` (template in `data/mcp.example.json`) expose their enabled tools alongside the built-ins (listed first so external integrations are not overshadowed). Per-server `requireConfirm` and `toolConfirmOverrides` prompt with `Allow` / `Always allow` / `Deny` cards during live voice/video calls; typed `turn_based` chat skips tools that still require confirmation.
-- **On-demand skills:** Skills are Markdown workflows (`data/skills/<name>/SKILL.md` with `name` and `description` frontmatter). Only each skill's name and description are added to the prompt; full instructions load when Marimo calls `load_skill`. Starter templates (`daily-review`, `meeting-notes`) live in `skills.example/` — copy any folder into `data/skills/` to activate it. Personal skills stay private in gitignored `data/skills/`.
+- **On-demand skills:** Skills are plain-Markdown playbooks (`data/skills/<name>/SKILL.md` with `name` and `description` frontmatter). Only each skill's name and description are added to the prompt; full instructions load when Marimo calls `load_skill` so the live voice prompt stays compact. Starter templates (`daily-review`, `meeting-notes`) live in `skills.example/` — copy any folder into `data/skills/` to activate it. Personal skills stay private in gitignored `data/skills/`. Skills stay read-only Markdown prompts (no script execution, auto-installers, UI builders, or skill marketplace).
 
 ---
 
@@ -133,6 +135,26 @@ Everything Marimo knows lives in `data/` (gitignored except `data/mcp.example.js
 - `omni-output/`: runtime output directory passed to `/v1/stream/omni_init`.
 - `voices/*.wav`: optional user-uploaded reference voice clips for custom voice cloning (used in `external-engine` / `managed` modes; external Python gateways strip voice references).
 - `skills/*/SKILL.md`: optional on-demand skills (`skills.example/` holds templates).
+
+---
+
+## Scope: My Marimo vs. Moss Agent
+
+My Marimo is intentionally a **single-user, local-first personal utility omni assistant** built around **`MiniCPM-o 5.5`**, not a full agent harness. The heavy workspace and automation features live in the sibling desktop project **Moss Agent**.
+
+**In scope for My Marimo:**
+- Real-time full-duplex voice, live camera/screen vision, snapshots (`take_photo`), captions, and custom `.wav` voices via `MiniCPM-o 5.5` (with `llama-omni-server` as the primary path and `external-gateway` as compatibility).
+- Plain Markdown daily planning and memory (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, daily notes, persistent chats) plus lightweight `Reflect & Save` wrap-ups.
+- Quiet single-turn typed text chat as a fallback when you are not in a live call.
+- Opt-in `omniFcEnabled` tool calling (11 built-in tools + external MCP with confirmation cards) and read-only Markdown `SKILL.md` playbooks — kept lightweight with no new harness orchestration layers.
+- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing (and planned BYO Tailscale / Cloudflare Access remote access layered on single-user auth).
+
+**Out of scope (non-goals):**
+- **Belongs in Moss Agent:** Local codebase/project Spaces, file editing, diffs, undo checkpoints, and shell execution.
+- **Belongs in Moss Agent:** Multi-agent systems, specialist Bots, Team Rooms, delegation, and sub-agents.
+- **Belongs in Moss Agent:** Multi-step agent harness loops (Plan mode, mid-turn steering, autonomous retries, cron/background schedules, and chat-platform bridges such as Discord).
+- **Belongs in Moss Agent:** Multi-model abstraction beyond `MiniCPM-o 5.5` (Ollama, LM Studio, or arbitrary OpenAI-compatible text endpoints).
+- **Out of scope altogether:** Built-in fine-tuning / LoRA training pipelines, script-executing or marketplace-style skills, multi-user accounts, hosted cloud relays, or native Electron/Tauri installers.
 
 ---
 

@@ -1,6 +1,25 @@
 # AGENTS.md, My Marimo
 
-My Marimo (`my-marimo`, MiniCPM-o 5.5 Edition) v0.5 is a local-first omni assistant: a React 19 + Vite 8 SPA (+ PWA) in `web/` talking to an Express 5 + TypeScript + `ws` server in `server/` over `/api` and `/ws/omni` on one origin. It targets OpenBMB `MiniCPM-o 5.5` (`llama-omni-server` directly, an external `ws(s)://.../v1/realtime` gateway, or a hosted API) with zero Python dependency, and keeps all state as plain Markdown and JSON in `data/`. Loopback (`127.0.0.1:3456`) is the default with no auth token and strict `Origin` filtering; opt-in LAN HTTPS (`:9530`) adds self-signed TLS, single-use 6-digit PIN pairing, and revocable SHA-256-hashed device tokens.
+My Marimo (`my-marimo`, MiniCPM-o 5.5 Edition) v0.5 is a calm, local-first personal utility omni assistant: a voice-first front end for daily planning, notes, reminders, photos, and opt-in MCP integrations built as a React 19 + Vite 8 SPA (+ PWA) in `web/` talking to an Express 5 + TypeScript + `ws` server in `server/` over `/api` and `/ws/omni` on one origin. It targets OpenBMB `MiniCPM-o 5.5` specifically (primary: `llama-omni-server` directly via external engine or managed local runtime; compatibility: an external `ws(s)://.../v1/realtime` gateway or hosted API) with zero Python dependency, and keeps all state as plain Markdown and JSON in `data/`. Loopback (`127.0.0.1:3456`) is the default with no auth token and strict `Origin` filtering; opt-in LAN HTTPS (`:9530`) adds self-signed TLS, single-use 6-digit PIN pairing, and revocable SHA-256-hashed device tokens.
+
+## Scope and guardrails
+
+My Marimo is a **single-user personal utility omni assistant**, not a full agent harness. Workspace, coding, multi-agent, and automation features live in the sibling desktop app **Moss Agent**. Keep new work inside these boundaries:
+
+**In scope:**
+- Full-duplex voice, camera/screen vision, snapshots, live captions, and custom `.wav` voices on `MiniCPM-o 5.5` (`external-engine` and `managed` `llama-omni-server` first; `external-gateway` kept as thin compatibility).
+- Plain Markdown daily planning and memory (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, daily notes, chats) plus lightweight `Reflect & Save`.
+- Typed text chat (`POST /api/chat/text`) as a quiet single-turn fallback — do not grow it into a project/file workspace.
+- Opt-in `omniFcEnabled` tooling (the 11 built-in tools + stdio/HTTP MCP behind confirmation cards), frozen against new harness loops, retries, or orchestration layers.
+- Read-only Markdown `SKILL.md` playbooks via `load_skill` (no script execution, auto-installers, UI builders, or skill marketplace).
+- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing; planned remote access is BYO private tunneling (Tailscale or Cloudflare Access) layered on single-user device auth — never a hosted relay, multi-user accounts, or unauthenticated loopback exposure.
+
+**Out of scope (do not build here):**
+- Local codebase/project Spaces, file editing, diffs, undo checkpoints, or shell execution (**Moss Agent**).
+- Multi-agent systems, specialist Bots, Team Rooms, delegation, or sub-agents (**Moss Agent**).
+- Multi-step agent harness loops: Plan mode, mid-turn steering, autonomous retries, cron/background schedules, or chat-platform bridges like Discord (**Moss Agent**).
+- Multi-model abstraction beyond `MiniCPM-o 5.5` (Ollama, LM Studio, or arbitrary OpenAI text endpoints — **Moss Agent**).
+- Built-in model fine-tuning / LoRA training pipelines, multi-user auth, cloud hosting/relays, or native Electron/Tauri wrappers.
 
 ## Hard rules
 
