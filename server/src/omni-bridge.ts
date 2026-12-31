@@ -10,6 +10,7 @@ import type { McpManager } from './mcp.js';
 import { buildOmniSystemPrompt } from './memory.js';
 import { savePhotoFromBase64 } from './photos.js';
 import { listDueReminders } from './reminders.js';
+import { listSkills } from './skills.js';
 import {
   formatMcpRoutingSection,
   getActiveTools,
@@ -20,6 +21,8 @@ import {
 
 export const OMNI_WS_PATH = '/ws/omni';
 export const DEFAULT_OMNI_MODEL_ID = 'MiniCPM-o-5.5';
+export const MAX_LIVE_TOOL_RESULT_CHARS = 3_000;
+export const DEFAULT_TOOL_CONFIRM_TIMEOUT_MS = 60_000;
 const BACKEND_INIT_TIMEOUT_MS = 30_000;
 const VOICE_KEYS = new Set([
   'voice',
@@ -287,7 +290,8 @@ interface PendingToolApproval {
   toolCallId: string;
   serverId?: string;
   originalToolName: string;
-  resolve: (approved: boolean) => void;
+  timer: NodeJS.Timeout;
+  resolve: (result: { approved: boolean; timedOut?: boolean }) => void;
 }
 
 interface PendingPhotoRequest {
@@ -319,6 +323,7 @@ export interface OmniBridgeDeps {
   mcpManager: McpManager;
   getManagedEngineUrl: () => string | null;
   setToolConfirmOverride?: (serverId: string, toolName: string, requireConfirm: boolean) => Promise<void>;
+  toolConfirmTimeoutMs?: number;
 }
 
 export class OmniBridgeManager {
@@ -587,14 +592,7 @@ export class OmniBridgeManager {
 
     const modality: 'audio' | 'omni' = opts.modality;
     const fcEnabled = settings.omniFcEnabled;
-    let sessionHandle: ActiveSessionHandle | null = null;
-    const activeTools = fcEnabled
-      ? getActiveTools(this.deps.mcpManager, mcpConfig, {
-          capturePhoto: (photoOpts) =>
-            sessionHandle ? this.captureSessionPhoto(sessionHandle, photoOpts) : Promise.resolve(null)
-        })
-      : [];
-    const toolMap = new Map<string, UnifiedTool>(activeTools.map((t) => [t.name, t]));
+    const toolMap = new Map<string, UnifiedTool>();
 
     const info: ActiveOmniSessionInfo = {
       id: sessionId,
@@ -624,7 +622,8 @@ export class OmniBridgeManager {
         if (handle.closing) return;
         handle.closing = true;
         for (const pending of handle.pendingApprovals.values()) {
-          pending.resolve(false);
+          clearTimeout(pending.timer);
+          pending.resolve({ approved: false });
         }
         handle.pendingApprovals.clear();
         for (const pendingPhoto of handle.pendingPhotoRequests.values()) {
@@ -668,7 +667,6 @@ export class OmniBridgeManager {
       }
     };
 
-    sessionHandle = handle;
     this.active = handle;
 
     // Wait briefly for client's session.init message so modality/flags align cleanly.
@@ -695,6 +693,7 @@ export class OmniBridgeManager {
         const pending = handle.pendingApprovals.get(toolCallId);
         if (pending) {
           handle.pendingApprovals.delete(toolCallId);
+          clearTimeout(pending.timer);
           if (decision === 'always' && pending.serverId && this.deps.setToolConfirmOverride) {
             void this.deps.setToolConfirmOverride(pending.serverId, pending.originalToolName, false);
             const tool = Array.from(handle.toolMap.values()).find(
@@ -702,7 +701,7 @@ export class OmniBridgeManager {
             );
             if (tool) tool.requireConfirm = false;
           }
-          pending.resolve(decision === 'allow' || decision === 'always');
+          pending.resolve({ approved: decision === 'allow' || decision === 'always' });
         }
         return;
       }
@@ -794,7 +793,21 @@ export class OmniBridgeManager {
       rawPayload.input_mode === 'omni' || handle.info.modality === 'omni' ? 'omni' : 'audio';
     handle.info.modality = requestedModality;
 
-    const { due } = await listDueReminders().catch(() => ({ due: [] }));
+    const [{ due }, installedSkills] = await Promise.all([
+      listDueReminders().catch(() => ({ due: [] })),
+      handle.info.fcEnabled ? listSkills().catch(() => []) : Promise.resolve([])
+    ]);
+    handle.toolMap.clear();
+    if (handle.info.fcEnabled) {
+      const activeTools = getActiveTools(this.deps.mcpManager, mcpConfig, {
+        capturePhoto: (photoOpts) => this.captureSessionPhoto(handle, photoOpts),
+        includePhoto: requestedModality === 'omni',
+        includeSkills: installedSkills.length > 0
+      });
+      for (const tool of activeTools) {
+        handle.toolMap.set(tool.name, tool);
+      }
+    }
     const mcpSection = handle.info.fcEnabled
       ? formatMcpRoutingSection(Array.from(handle.toolMap.values()), this.deps.mcpManager.getStatuses(mcpConfig))
       : undefined;
@@ -1116,6 +1129,7 @@ export class OmniBridgeManager {
     }
 
     let approved = true;
+    let timedOut = false;
     if (tool.requireConfirm) {
       sendJson(handle.clientWs, {
         type: 'marimo.tool_confirm_request',
@@ -1125,20 +1139,31 @@ export class OmniBridgeManager {
         source: tool.source,
         arguments: args
       });
-      approved = await new Promise<boolean>((resolve) => {
+      const timeoutMs = this.deps.toolConfirmTimeoutMs ?? DEFAULT_TOOL_CONFIRM_TIMEOUT_MS;
+      const decision = await new Promise<{ approved: boolean; timedOut?: boolean }>((resolve) => {
+        const timer = setTimeout(() => {
+          handle.pendingApprovals.delete(toolCallId);
+          resolve({ approved: false, timedOut: true });
+        }, timeoutMs);
+        timer.unref?.();
         handle.pendingApprovals.set(toolCallId, {
           toolCallId,
           serverId: tool.serverId,
           originalToolName: tool.originalName ?? tool.displayName,
+          timer,
           resolve
         });
       });
+      approved = decision.approved;
+      timedOut = Boolean(decision.timedOut);
     }
 
     let resultContent: string;
     let status: 'completed' | 'denied' | 'error' = 'completed';
     if (!approved) {
-      resultContent = 'User declined this tool call.';
+      resultContent = timedOut
+        ? 'Tool confirmation timed out; request was declined.'
+        : 'User declined this tool call.';
       status = 'denied';
     } else {
       try {
@@ -1148,6 +1173,11 @@ export class OmniBridgeManager {
         status = 'error';
       }
     }
+
+    const boundedBackendResult =
+      resultContent.length > MAX_LIVE_TOOL_RESULT_CHARS
+        ? `${resultContent.slice(0, MAX_LIVE_TOOL_RESULT_CHARS).trimEnd()}\n...(truncated for live audio)`
+        : resultContent;
 
     const compactResult =
       resultContent.length > 500 ? `${resultContent.slice(0, 497)}...` : resultContent;
@@ -1177,7 +1207,7 @@ export class OmniBridgeManager {
         input: {
           type: 'tool_result',
           tool_call_id: toolCallId,
-          content: resultContent
+          content: boundedBackendResult
         }
       });
     }

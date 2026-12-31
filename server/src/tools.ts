@@ -32,6 +32,8 @@ export interface BuiltinToolContext {
     note?: string;
     saveNote?: boolean;
   }) => Promise<CapturedPhotoInfo | null>;
+  includePhoto?: boolean;
+  includeSkills?: boolean;
 }
 
 export interface UnifiedTool {
@@ -75,7 +77,9 @@ function formatRemoveResult(
 }
 
 export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
-  return [
+  const includePhoto = context?.includePhoto ?? true;
+  const includeSkills = context?.includeSkills ?? true;
+  const all: UnifiedTool[] = [
     {
       name: 'jot_note',
       displayName: 'jot_note',
@@ -442,6 +446,12 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
       }
     }
   ];
+
+  return all.filter((tool) => {
+    if (tool.name === 'take_photo' && !includePhoto) return false;
+    if (tool.name === 'load_skill' && !includeSkills) return false;
+    return true;
+  });
 }
 
 export function getActiveTools(

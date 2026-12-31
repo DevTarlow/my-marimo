@@ -661,10 +661,17 @@ app.get('/api/assistant/stats', async (_req, res) => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
+function estimateActiveToolTokens(mcpConfig: McpConfig): number {
+  const activeTools = getActiveTools(mcpManager, mcpConfig);
+  if (activeTools.length === 0) return 0;
+  return Math.ceil(JSON.stringify(toOpenAiTools(activeTools)).length / 4);
+}
+
 app.get('/api/mcp', async (req, res) => {
   const config = await loadMcpConfig();
   const statuses = mcpManager.getStatuses(config);
-  res.json(isLanRequest(req) ? { statuses } : { config, statuses });
+  const estimatedToolTokens = estimateActiveToolTokens(config);
+  res.json(isLanRequest(req) ? { statuses, estimatedToolTokens } : { config, statuses, estimatedToolTokens });
 });
 
 app.put('/api/mcp', async (req, res) => {
@@ -672,7 +679,11 @@ app.put('/api/mcp', async (req, res) => {
     const incoming = (req.body ?? {}) as Partial<McpConfig>;
     const saved = await saveMcpConfig(incoming);
     await mcpManager.sync(saved);
-    res.json({ config: saved, statuses: mcpManager.getStatuses(saved) });
+    res.json({
+      config: saved,
+      statuses: mcpManager.getStatuses(saved),
+      estimatedToolTokens: estimateActiveToolTokens(saved)
+    });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }
@@ -682,7 +693,8 @@ app.post('/api/mcp/refresh', async (req, res) => {
   const config = await loadMcpConfig();
   await mcpManager.sync(config);
   const statuses = mcpManager.getStatuses(config);
-  res.json(isLanRequest(req) ? { statuses } : { config, statuses });
+  const estimatedToolTokens = estimateActiveToolTokens(config);
+  res.json(isLanRequest(req) ? { statuses, estimatedToolTokens } : { config, statuses, estimatedToolTokens });
 });
 
 app.post('/api/mcp/servers/:id/toggle', async (req, res) => {
@@ -699,7 +711,8 @@ app.post('/api/mcp/servers/:id/toggle', async (req, res) => {
     }
     await mcpManager.sync(saved);
     const statuses = mcpManager.getStatuses(saved);
-    res.json(isLanRequest(req) ? { statuses } : { config: saved, statuses });
+    const estimatedToolTokens = estimateActiveToolTokens(saved);
+    res.json(isLanRequest(req) ? { statuses, estimatedToolTokens } : { config: saved, statuses, estimatedToolTokens });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }

@@ -38,7 +38,7 @@ import {
   type StoredChatMessage,
   type StoredToolCall
 } from '../lib/api';
-import { playConnectChime, unlockAudio } from '../lib/alerts';
+import { playConnectChime, playReminderChime, unlockAudio } from '../lib/alerts';
 import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
 import { OmniRealtimeClient, type PhotoSavedEvent, type ToolConfirmRequest } from '../lib/omniClient';
 import { OmniVideoCapture, type CameraFacing, type VisionSource } from '../lib/omniVideo';
@@ -451,7 +451,10 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           }
         }
       },
-      onToolConfirmRequest: (req) => setToolConfirm(req),
+      onToolConfirmRequest: (req) => {
+        setToolConfirm(req);
+        void playReminderChime('soft-ping', 55);
+      },
       onPhotoRequest: (requestId) => {
         const snapshot = videoRef.current?.captureSnapshot() ?? null;
         client.sendPhotoResponse(requestId, snapshot);
@@ -473,6 +476,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         }, 4500);
       },
       onToolResult: (info) => {
+        setToolConfirm((cur) => (cur && cur.toolCallId === info.toolCallId ? null : cur));
         const normalizedStatus: StoredToolCall['status'] =
           info.status === 'denied' ? 'denied' : info.status === 'error' ? 'error' : 'completed';
         pendingToolCallsRef.current.push({

@@ -446,7 +446,7 @@ export const undoReflection = (previousMemoryContent?: string, previousVoiceCont
   });
 
 export const getMcpState = () =>
-  requestJson<{ config?: McpConfig; statuses: McpServerStatus[] }>('/api/mcp');
+  requestJson<{ config?: McpConfig; statuses: McpServerStatus[]; estimatedToolTokens?: number }>('/api/mcp');
 export const listVoices = () => requestJson<{ voices: string[] }>('/api/voices');
 export async function uploadVoiceFile(file: File): Promise<{ ok: boolean; filename: string; sizeBytes: number }> {
   const buf = await file.arrayBuffer();
@@ -468,16 +468,16 @@ export async function uploadVoiceFile(file: File): Promise<{ ok: boolean; filena
 export const deleteVoiceFile = (name: string) =>
   requestJson<{ ok: boolean }>(`/api/voices/${encodeURIComponent(name)}`, { method: 'DELETE' });
 export const saveMcpState = (config: McpConfig) =>
-  requestJson<{ config: McpConfig; statuses: McpServerStatus[] }>('/api/mcp', {
+  requestJson<{ config: McpConfig; statuses: McpServerStatus[]; estimatedToolTokens?: number }>('/api/mcp', {
     method: 'PUT',
     body: JSON.stringify(config)
   });
 export const refreshMcpState = () =>
-  requestJson<{ config?: McpConfig; statuses: McpServerStatus[] }>('/api/mcp/refresh', {
+  requestJson<{ config?: McpConfig; statuses: McpServerStatus[]; estimatedToolTokens?: number }>('/api/mcp/refresh', {
     method: 'POST'
   });
 export const toggleMcpServer = (id: string, enabled: boolean) =>
-  requestJson<{ config?: McpConfig; statuses: McpServerStatus[] }>(
+  requestJson<{ config?: McpConfig; statuses: McpServerStatus[]; estimatedToolTokens?: number }>(
     `/api/mcp/servers/${encodeURIComponent(id)}/toggle`,
     {
       method: 'POST',

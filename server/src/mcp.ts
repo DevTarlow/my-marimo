@@ -46,6 +46,18 @@ function connectionFingerprint(server: McpServerConfig): string {
   });
 }
 
+function compactMcpInputSchema(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { type: 'object', properties: {} };
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k === '$schema' || k === '$id' || k === 'title') continue;
+    clean[k] = v;
+  }
+  return clean;
+}
+
 export class McpManager {
   private connections = new Map<string, ActiveConnection>();
   private errors = new Map<string, string>();
@@ -139,10 +151,7 @@ export class McpManager {
       const tools = (listed.tools ?? []).map((t) => ({
         name: t.name,
         description: t.description ?? '',
-        inputSchema:
-          t.inputSchema && typeof t.inputSchema === 'object'
-            ? (t.inputSchema as Record<string, unknown>)
-            : { type: 'object', properties: {} }
+        inputSchema: compactMcpInputSchema(t.inputSchema)
       }));
 
       this.connections.set(server.id, { config: server, client, instructions, tools });

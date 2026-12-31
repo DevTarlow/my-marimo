@@ -71,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [env, setEnv] = useState<EnvCheckResult | null>(null);
   const [lan, setLan] = useState<LanStatus | null>(null);
   const [mcpStatuses, setMcpStatuses] = useState<McpServerStatus[]>([]);
+  const [mcpToolTokens, setMcpToolTokens] = useState<number | null>(null);
   const [voices, setVoices] = useState<string[]>([]);
   const [busyMsg, setBusyMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
@@ -102,6 +103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void getMcpState()
       .then((res) => {
         setMcpStatuses(res.statuses);
+        setMcpToolTokens(typeof res.estimatedToolTokens === 'number' ? res.estimatedToolTokens : null);
       })
       .catch(() => {});
     if (isLanClient) {
@@ -835,6 +837,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const res = await refreshMcpState();
                         setMcpStatuses(res.statuses);
+                        setMcpToolTokens(typeof res.estimatedToolTokens === 'number' ? res.estimatedToolTokens : null);
                       } catch (err) {
                         setErrMsg(err instanceof Error ? err.message : 'Could not refresh tools.');
                       }
@@ -846,6 +849,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="muted-text">
                   Toggle connected tool servers below. Active tools are available when <strong>Let Marimo use tools</strong> is enabled in Voice &amp; Camera.
                 </p>
+                {mcpToolTokens !== null && (
+                  <p className={mcpToolTokens > 1500 ? 'inline-note' : 'muted-text'}>
+                    Estimated live tool-schema budget: <strong>~{mcpToolTokens.toLocaleString()} tokens</strong>
+                    {mcpToolTokens > 1500
+                      ? ' — large toolsets can slow live voice startup on 12 GB GPUs.'
+                      : ' (compact for live voice).'}
+                  </p>
+                )}
                 <details className="advanced-details">
                   <summary>Advanced setup (MCP config)</summary>
                   <p className="muted-text">
@@ -883,6 +894,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             try {
                               const res = await toggleMcpServer(s.id, e.target.checked);
                               setMcpStatuses(res.statuses);
+                              setMcpToolTokens(typeof res.estimatedToolTokens === 'number' ? res.estimatedToolTokens : null);
                             } catch (err) {
                               setErrMsg(err instanceof Error ? err.message : 'Could not update tool server.');
                             }

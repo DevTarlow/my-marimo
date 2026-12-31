@@ -14,6 +14,7 @@ type AppSettings = import('./config.js').AppSettings;
 const { McpManager } = await import('./mcp.js');
 type McpManagerInstance = import('./mcp.js').McpManager;
 const {
+  MAX_LIVE_TOOL_RESULT_CHARS,
   OmniBridgeManager,
   OmniUnreachableError,
   buildNormalizedSessionInit,
@@ -663,5 +664,144 @@ describe('OmniBridgeManager', () => {
     server.closeAllConnections?.();
     await new Promise<void>((r) => wss.close(() => r()));
     await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  it('prunes take_photo on audio-only calls, truncates huge live tool results, and times out unconfirmed tools', async () => {
+    const receivedBackend: Array<Record<string, unknown>> = [];
+    const server = http.createServer((req, res) => {
+      if (req.url?.includes('/sessions/') && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+    });
+    const wss = new WebSocketServer({ server, path: '/backend' });
+    wss.on('connection', (ws) => {
+      ws.on('message', (data) => {
+        const msg = JSON.parse(String(data)) as Record<string, unknown>;
+        receivedBackend.push(msg);
+        if (msg.type === 'session.init') {
+          ws.send(JSON.stringify({ type: 'session.created', session_id: 'fc-guard-1', mode: 'full_duplex' }));
+          ws.send(
+            JSON.stringify({
+              type: 'response.tool_call.done',
+              tool_call_id: 'tc_big',
+              call: { name: 'big_dump', arguments: {} }
+            })
+          );
+          ws.send(
+            JSON.stringify({
+              type: 'response.tool_call.done',
+              tool_call_id: 'tc_timeout',
+              call: { name: 'needs_ok', arguments: {} }
+            })
+          );
+        }
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const bPort = (server.address() as { port: number }).port;
+
+    const settings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      runtimeMode: 'external-engine',
+      omniEngineUrl: `http://127.0.0.1:${bPort}`,
+      omniFcEnabled: true
+    };
+    const fakeMcp = {
+      getStatuses: () => [
+        {
+          id: 'test-mcp',
+          name: 'test-mcp',
+          enabled: true,
+          requireConfirm: false,
+          transport: 'stdio' as const,
+          connected: true,
+          tools: [
+            {
+              name: 'big_dump',
+              description: 'Returns large text',
+              inputSchema: { type: 'object', properties: {} },
+              enabled: true,
+              requireConfirm: false
+            },
+            {
+              name: 'needs_ok',
+              description: 'Needs confirmation',
+              inputSchema: { type: 'object', properties: {} },
+              enabled: true,
+              requireConfirm: true
+            }
+          ]
+        }
+      ],
+      callTool: async () => 'x'.repeat(MAX_LIVE_TOOL_RESULT_CHARS + 1200)
+    } as unknown as McpManagerInstance;
+
+    const bridge = new OmniBridgeManager({
+      loadSettings: async () => settings,
+      loadMcpConfig: async () => ({
+        servers: [
+          {
+            id: 'test-mcp',
+            name: 'test-mcp',
+            enabled: true,
+            requireConfirm: false,
+            transport: 'stdio',
+            enabledTools: {},
+            toolConfirmOverrides: {}
+          }
+        ]
+      }),
+      mcpManager: fakeMcp,
+      getManagedEngineUrl: () => null,
+      toolConfirmTimeoutMs: 60
+    });
+
+    proxyServer = http.createServer();
+    proxyServer.on('upgrade', (req, socket, head) => {
+      bridge.handleUpgrade(req, socket, head, 'local');
+    });
+    await new Promise<void>((r) => proxyServer?.listen(0, '127.0.0.1', () => r()));
+    const pPort = (proxyServer.address() as { port: number }).port;
+
+    const client = new WebSocket(`ws://127.0.0.1:${pPort}/ws/omni?mode=audio`);
+    try {
+      await new Promise<void>((r) => client.once('open', () => r()));
+      client.send(JSON.stringify({ type: 'session.init', payload: { input_mode: 'audio', use_tts: true } }));
+      await new Promise((r) => setTimeout(r, 180));
+
+      const initEvt = receivedBackend.find((m) => m.type === 'session.init');
+      const tools = ((initEvt?.payload as Record<string, unknown>)?.system as { tools?: Array<{ function: { name: string } }> })?.tools ?? [];
+      assert.equal(tools.some((t) => t.function.name === 'take_photo'), false);
+      assert.equal(tools.some((t) => t.function.name === 'load_skill'), false);
+
+      const bigResult = receivedBackend.find(
+        (m) =>
+          m.type === 'input.append' &&
+          (m.input as Record<string, unknown>)?.tool_call_id === 'tc_big'
+      );
+      const bigContent = String((bigResult?.input as Record<string, unknown>)?.content ?? '');
+      assert.ok(bigContent.length <= MAX_LIVE_TOOL_RESULT_CHARS + 40);
+      assert.match(bigContent, /truncated for live audio/);
+
+      const timeoutResult = receivedBackend.find(
+        (m) =>
+          m.type === 'input.append' &&
+          (m.input as Record<string, unknown>)?.tool_call_id === 'tc_timeout'
+      );
+      assert.match(String((timeoutResult?.input as Record<string, unknown>)?.content ?? ''), /timed out/i);
+    } finally {
+      client.close();
+      await new Promise((r) => setTimeout(r, 60));
+      client.terminate();
+      for (const c of wss.clients) c.terminate();
+      server.closeAllConnections?.();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });
