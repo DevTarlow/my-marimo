@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import {
+  completeReminder,
   deleteChat,
   forceCloseOmniSession,
   getChat,
@@ -30,6 +31,7 @@ import {
   reflectChat,
   searchChats,
   sendTextChat,
+  snoozeReminder,
   type ChatThreadSummary,
   type OmniStatus,
   type PublicAppSettings,
@@ -55,6 +57,7 @@ interface LiveStageProps {
   onOpenMemory: (path?: string) => void;
   onOpenSettings: () => void;
   onRefreshStatus: () => void;
+  onRefreshReminders?: () => void;
   onLiveActiveChange: (active: boolean) => void;
   onReflectionDone: (outcome: ReflectionOutcome) => void;
 }
@@ -83,6 +86,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   onOpenMemory,
   onOpenSettings,
   onRefreshStatus,
+  onRefreshReminders,
   onLiveActiveChange,
   onReflectionDone
 }) => {
@@ -863,18 +867,44 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       )}
       <main className={`pond-stage${composerOpen ? ' has-drawer' : ''}${dueReminders.length > 0 ? ' has-whisper' : ''}`}>
         {dueReminders.length > 0 && (
-          <button
-            type="button"
-            className="whisper-pill"
-            onClick={() => onOpenMemory('REMINDERS.md')}
-          >
-            <Bell size={14} />
-            <span>
-              {dueReminders.length === 1
-                ? dueReminders[0]!.task
-                : `${dueReminders.length} reminders due`}
-            </span>
-          </button>
+          <div className="whisper-pill" role="region" aria-label="Due reminders">
+            <button
+              type="button"
+              className="whisper-pill__main"
+              onClick={() => onOpenMemory('REMINDERS.md')}
+            >
+              <Bell size={14} aria-hidden="true" />
+              <span>
+                {dueReminders.length === 1
+                  ? dueReminders[0]!.task
+                  : `${dueReminders.length} reminders due`}
+              </span>
+            </button>
+            {dueReminders.length === 1 && (
+              <div className="whisper-pill__actions">
+                <button
+                  type="button"
+                  className="whisper-pill__action"
+                  onClick={async () => {
+                    await completeReminder(dueReminders[0]!.task).catch(() => {});
+                    onRefreshReminders?.();
+                  }}
+                >
+                  Done
+                </button>
+                <button
+                  type="button"
+                  className="whisper-pill__action"
+                  onClick={async () => {
+                    await snoozeReminder(dueReminders[0]!.rawLine, 15).catch(() => {});
+                    onRefreshReminders?.();
+                  }}
+                >
+                  +15m
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="presence-wrap">

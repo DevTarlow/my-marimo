@@ -37,7 +37,13 @@ import {
   type PublicAppSettings,
   type RuntimeMode
 } from '../lib/api';
-import { playConnectChime, unlockAudio } from '../lib/alerts';
+import {
+  getNotificationPermission,
+  playConnectChime,
+  previewReminderSound,
+  requestNotificationPermission,
+  unlockAudio
+} from '../lib/alerts';
 
 interface SettingsModalProps {
   open: boolean;
@@ -77,6 +83,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [errMsg, setErrMsg] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [pinSecondsLeft, setPinSecondsLeft] = useState<number | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
 
   useEffect(() => {
     const expiresAt = lan?.activePin?.expiresAt;
@@ -799,6 +808,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ))}
                 </div>
 
+                <label className="field-label">Reflection detail</label>
+                <div className="segmented">
+                  {(
+                    [
+                      ['concise', 'Concise'],
+                      ['detailed', 'Detailed']
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={(settings.reflectionDetail ?? 'concise') === val ? 'active' : ''}
+                      onClick={() => void patch({ reflectionDetail: val })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
                 <label className="toggle-row">
                   <div>
                     <strong>Reminder alerts</strong>
@@ -822,6 +850,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => void patch({ muteReminderSound: e.target.checked })}
                   />
                 </label>
+
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="st-notif-sound">Alert sound</label>
+                  <div className="inline-row">
+                    <select
+                      id="st-notif-sound"
+                      className="text-input"
+                      value={settings.notificationSound}
+                      onChange={(e) =>
+                        void patch({
+                          notificationSound: e.target.value as PublicAppSettings['notificationSound']
+                        })
+                      }
+                    >
+                      <option value="chime">Chime</option>
+                      <option value="bell">Bell</option>
+                      <option value="soft-ping">Soft ping</option>
+                      <option value="none">None</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={settings.notificationSound === 'none'}
+                      onClick={() =>
+                        void previewReminderSound(settings.notificationSound, settings.notificationVolume)
+                      }
+                    >
+                      Preview
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field-stack">
+                  <label className="field-label" htmlFor="st-notif-vol">
+                    Alert volume ({settings.notificationVolume}%)
+                  </label>
+                  <input
+                    id="st-notif-vol"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={settings.notificationVolume}
+                    onChange={(e) => void patch({ notificationVolume: Number(e.target.value) })}
+                  />
+                </div>
+
+                {notifPermission !== 'unsupported' && (
+                  <div className="status-box">
+                    <div>
+                      <strong>Browser notifications</strong>
+                      <p className="muted-text">
+                        {notifPermission === 'granted'
+                          ? 'Enabled for due reminders when not in a live call.'
+                          : notifPermission === 'denied'
+                            ? 'Blocked in browser site settings.'
+                            : 'Allow desktop/mobile notifications when reminders come due.'}
+                      </p>
+                    </div>
+                    {notifPermission === 'default' && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={async () => {
+                          const next = await requestNotificationPermission();
+                          setNotifPermission(next);
+                        }}
+                      >
+                        Enable
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import {
+  applyReflection,
   getDueReminders,
   getLanSession,
   getOmniStatus,
   getSettings,
+  undoReflection,
   updateSettings,
   type OmniStatus,
   type PublicAppSettings,
   type ReflectionOutcome,
   type ScheduledReminder
 } from './lib/api';
-import { playReminderChime } from './lib/alerts';
+import { playReminderChime, showBrowserReminderNotification, unlockAudio } from './lib/alerts';
 import { LiveStage } from './components/LiveStage';
 import { MemoryDrawer } from './components/MemoryDrawer';
+import { ModalDialog } from './components/ModalDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PairingScreen } from './components/PairingScreen';
 import { SettingsModal } from './components/SettingsModal';
@@ -29,8 +33,16 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [toast, setToast] = useState<string>('');
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    previousMemoryContent?: string;
+    previousVoiceContent?: string;
+  } | null>(null);
+  const [pendingReflection, setPendingReflection] = useState<ReflectionOutcome | null>(null);
+  const [selectedFacts, setSelectedFacts] = useState<Record<string, boolean>>({});
+  const [selectedCues, setSelectedCues] = useState<Record<string, boolean>>({});
+  const [applyingReflection, setApplyingReflection] = useState(false);
   const liveActiveRef = useRef(false);
-  const lastDueCountRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   const loadAll = useCallback(async () => {
     const lanSession = await getLanSession().catch(() => ({ isLan: false, paired: true }));
@@ -54,12 +66,24 @@ export const App: React.FC = () => {
     }
     if (omni) setOmniStatus(omni);
     setDueReminders(due.due);
-    lastDueCountRef.current = due.count;
   }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Unlock Web Audio on first user interaction so reminder chimes work even before starting a call.
+  useEffect(() => {
+    const onFirstGesture = () => {
+      void unlockAudio();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+  }, []);
 
   useEffect(() => {
     const theme = settings?.theme ?? 'light';
@@ -82,20 +106,20 @@ export const App: React.FC = () => {
     const pollOnce = async () => {
       const [omni, due] = await Promise.all([
         liveActiveRef.current ? Promise.resolve(null) : getOmniStatus().catch(() => null),
-        getDueReminders(true).catch(() => null)
+        getDueReminders(false).catch(() => null)
       ]);
       if (omni) setOmniStatus(omni);
       if (due) {
         setDueReminders(due.due);
-        if (
-          due.count > lastDueCountRef.current &&
-          settings?.reminderAlertsEnabled &&
-          !settings.muteReminderSound &&
-          !liveActiveRef.current
-        ) {
-          void playReminderChime(settings.notificationSound, settings.notificationVolume);
+        const newlyDue = Array.isArray(due.newlyDue) ? due.newlyDue : [];
+        if (newlyDue.length > 0 && settings?.reminderAlertsEnabled && !liveActiveRef.current) {
+          for (const item of newlyDue) {
+            showBrowserReminderNotification(item);
+          }
+          if (!settings.muteReminderSound) {
+            void playReminderChime(settings.notificationSound, settings.notificationVolume);
+          }
         }
-        lastDueCountRef.current = due.count;
       }
     };
 
@@ -128,9 +152,21 @@ export const App: React.FC = () => {
     };
   }, [needsPairing, settings?.muteReminderSound, settings?.notificationSound, settings?.notificationVolume, settings?.reminderAlertsEnabled]);
 
-  const showToast = (msg: string) => {
+  const showToast = (
+    msg: string,
+    options: { undo?: { previousMemoryContent?: string; previousVoiceContent?: string }; durationMs?: number } = {}
+  ) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4200);
+    setUndoSnapshot(options.undo ?? null);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((cur) => (cur === msg ? '' : cur));
+      setUndoSnapshot(null);
+    }, options.durationMs ?? (options.undo ? 7500 : 4200));
   };
 
   const handleToggleTheme = async () => {
@@ -146,6 +182,30 @@ export const App: React.FC = () => {
 
   const handleReflectionDone = (outcome: ReflectionOutcome) => {
     setMemoryRefreshKey((k) => k + 1);
+    const hasProposals =
+      outcome.proposedMemoryFacts.length > 0 || outcome.proposedVoiceCues.length > 0;
+
+    if (outcome.mode === 'review' && hasProposals) {
+      setSelectedFacts(Object.fromEntries(outcome.proposedMemoryFacts.map((f) => [f, true])));
+      setSelectedCues(Object.fromEntries(outcome.proposedVoiceCues.map((c) => [c, true])));
+      setPendingReflection(outcome);
+      return;
+    }
+
+    if (
+      outcome.mode === 'auto-summary' &&
+      (outcome.appliedMemoryFacts.length > 0 || outcome.appliedVoiceCues.length > 0)
+    ) {
+      const total = outcome.appliedMemoryFacts.length + outcome.appliedVoiceCues.length;
+      showToast(`Saved reflection & ${total} memory ${total === 1 ? 'update' : 'updates'}.`, {
+        undo: {
+          previousMemoryContent: outcome.previousMemoryContent,
+          previousVoiceContent: outcome.previousVoiceContent
+        }
+      });
+      return;
+    }
+
     if (outcome.usedFallback) {
       showToast(outcome.fallbackReason || 'Saved compact summary to today’s note.');
     } else {
@@ -155,6 +215,57 @@ export const App: React.FC = () => {
           : 'Reflection complete.'
       );
     }
+  };
+
+  const handleApplyPendingReflection = async () => {
+    if (!pendingReflection || applyingReflection) return;
+    const facts = pendingReflection.proposedMemoryFacts.filter((f) => selectedFacts[f]);
+    const cues = pendingReflection.proposedVoiceCues.filter((c) => selectedCues[c]);
+    if (facts.length === 0 && cues.length === 0) {
+      setPendingReflection(null);
+      showToast(
+        pendingReflection.dailyNoteFile
+          ? `Summary saved to ${pendingReflection.dailyNoteFile}.`
+          : 'Reflection summary saved.'
+      );
+      return;
+    }
+    setApplyingReflection(true);
+    try {
+      const applied = await applyReflection(facts, cues);
+      setMemoryRefreshKey((k) => k + 1);
+      setPendingReflection(null);
+      const total = applied.appliedMemoryFacts.length + applied.appliedVoiceCues.length;
+      showToast(`Saved ${total} ${total === 1 ? 'update' : 'updates'} to memory.`, {
+        undo: {
+          previousMemoryContent: applied.previousMemoryContent,
+          previousVoiceContent: applied.previousVoiceContent
+        }
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not apply memory updates.');
+    } finally {
+      setApplyingReflection(false);
+    }
+  };
+
+  const handleUndoReflection = async () => {
+    if (!undoSnapshot) return;
+    const snap = undoSnapshot;
+    setUndoSnapshot(null);
+    try {
+      await undoReflection(snap.previousMemoryContent, snap.previousVoiceContent);
+      setMemoryRefreshKey((k) => k + 1);
+      showToast('Reverted memory updates.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not undo memory updates.');
+    }
+  };
+
+  const refreshDueReminders = () => {
+    void getDueReminders(true)
+      .then((res) => setDueReminders(res.due))
+      .catch(() => {});
   };
 
   if (needsPairing) {
@@ -184,6 +295,7 @@ export const App: React.FC = () => {
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onRefreshStatus={() => void getOmniStatus().then(setOmniStatus).catch(() => {})}
+        onRefreshReminders={refreshDueReminders}
         onLiveActiveChange={(active) => {
           liveActiveRef.current = active;
         }}
@@ -218,9 +330,104 @@ export const App: React.FC = () => {
         onClose={() => setOnboardingOpen(false)}
       />
 
+      <ModalDialog
+        open={Boolean(pendingReflection)}
+        onClose={() => setPendingReflection(null)}
+        ariaLabelledBy="reflection-review-title"
+        className="modal-dialog-panel"
+      >
+        {pendingReflection && (
+          <div className="modal-card help-card">
+            <div className="modal-header">
+              <div>
+                <h2 id="reflection-review-title">Review memory updates</h2>
+                {pendingReflection.dailyNoteFile && (
+                  <p className="muted-text">Summary saved to {pendingReflection.dailyNoteFile}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPendingReflection(null)}
+                aria-label="Close review"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {pendingReflection.proposedMemoryFacts.length > 0 && (
+                <div className="field-stack">
+                  <strong className="field-label">Pinned Facts (MEMORY.md)</strong>
+                  <div className="reflection-check-list">
+                    {pendingReflection.proposedMemoryFacts.map((fact) => (
+                      <label key={fact} className="reflection-check-row">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedFacts[fact])}
+                          onChange={(e) =>
+                            setSelectedFacts((prev) => ({ ...prev, [fact]: e.target.checked }))
+                          }
+                        />
+                        <span>{fact}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {pendingReflection.proposedVoiceCues.length > 0 && (
+                <div className="field-stack">
+                  <strong className="field-label">Voice Style (VOICE.md)</strong>
+                  <div className="reflection-check-list">
+                    {pendingReflection.proposedVoiceCues.map((cue) => (
+                      <label key={cue} className="reflection-check-row">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedCues[cue])}
+                          onChange={(e) =>
+                            setSelectedCues((prev) => ({ ...prev, [cue]: e.target.checked }))
+                          }
+                        />
+                        <span>{cue}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setPendingReflection(null)}
+                disabled={applyingReflection}
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void handleApplyPendingReflection()}
+                disabled={applyingReflection}
+              >
+                {applyingReflection ? 'Saving…' : 'Save selected'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
       {toast && (
         <div className="toast-pill" role="status">
-          {toast}
+          <span>{toast}</span>
+          {undoSnapshot && (
+            <button
+              type="button"
+              className="toast-pill__action"
+              onClick={() => void handleUndoReflection()}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </>

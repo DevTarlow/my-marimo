@@ -283,20 +283,54 @@ code {
   z-index: 8;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   max-width: calc(100% - 32px);
-  padding: 6px 14px;
+  padding: 4px 8px 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-strong);
   color: var(--amber);
   font-size: 0.85rem;
   font-weight: 500;
-  cursor: pointer;
   box-shadow: var(--shadow-pill);
+}
+
+.whisper-pill__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 2px;
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.whisper-pill__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.whisper-pill__action {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.whisper-pill__action:hover {
+  background: var(--accent-soft);
 }
 
 .pond-stage.has-drawer .whisper-pill {
@@ -1818,12 +1852,48 @@ dialog::backdrop {
   left: 50%;
   transform: translateX(-50%);
   z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 16px;
   border-radius: 999px;
   background: var(--surface-strong);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-soft);
   font-size: 0.86rem;
+}
+
+.toast-pill__action {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.reflection-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reflection-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.reflection-check-row input[type='checkbox'] {
+  margin-top: 3px;
 }
 
 .photo-toast {

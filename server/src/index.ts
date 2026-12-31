@@ -586,8 +586,10 @@ app.post('/api/reminders/clear-completed', async (_req, res) => {
 app.get('/api/reminders/due', async (req, res) => {
   try {
     const peek = req.query.peek === '1' || req.query.peek === 'true';
-    const { due } = peek ? await listDueReminders() : await checkDueReminders();
-    res.json({ due, count: due.length });
+    const result = peek
+      ? { due: (await listDueReminders()).due, newlyDue: [] }
+      : await checkDueReminders();
+    res.json({ due: result.due, newlyDue: result.newlyDue, count: result.due.length });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }

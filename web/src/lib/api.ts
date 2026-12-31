@@ -378,20 +378,27 @@ export const saveMemoryFile = (filePath: string, content: string) =>
 export const restoreDefaultSoul = () =>
   requestJson<{ file: string; content: string }>('/api/soul/restore-default', { method: 'POST' });
 export const clearCompletedReminders = () =>
-  requestJson<{ removed: number; content: string }>('/api/reminders/clear-completed', { method: 'POST' });
+  requestJson<{ file: string; removedCount: number; content: string }>('/api/reminders/clear-completed', {
+    method: 'POST'
+  });
 
 export const getDueReminders = (peek = false) =>
-  requestJson<{ due: ScheduledReminder[]; count: number }>(`/api/reminders/due${peek ? '?peek=1' : ''}`);
+  requestJson<{ due: ScheduledReminder[]; newlyDue?: ScheduledReminder[]; count: number }>(
+    `/api/reminders/due${peek ? '?peek=1' : ''}`
+  );
 export const completeReminder = (query: string) =>
   requestJson<{ status: string; entry?: string }>('/api/reminders/complete', {
     method: 'POST',
     body: JSON.stringify({ query })
   });
 export const snoozeReminder = (key: string, minutes = 15) =>
-  requestJson<{ ok: boolean }>('/api/reminders/snooze', {
-    method: 'POST',
-    body: JSON.stringify({ key, minutes })
-  });
+  requestJson<{ status: 'snoozed' | 'not_found' | 'ambiguous'; file: string; entry?: string; dueLabel?: string }>(
+    '/api/reminders/snooze',
+    {
+      method: 'POST',
+      body: JSON.stringify({ key, minutes })
+    }
+  );
 export const getAssistantStats = () => requestJson<AssistantStats>('/api/assistant/stats');
 
 export const sendTextChat = (payload: {
