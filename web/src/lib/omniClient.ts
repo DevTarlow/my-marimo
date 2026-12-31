@@ -23,7 +23,14 @@ export interface OmniClientCallbacks {
   onListen?: () => void;
   onResponseDone?: (text: string, responseId?: string) => void;
   onToolConfirmRequest?: (req: ToolConfirmRequest) => void;
-  onToolResult?: (info: { toolCallId: string; toolName: string; status: string; result: string }) => void;
+  onToolResult?: (info: {
+    toolCallId: string;
+    toolName: string;
+    serverName?: string;
+    source?: 'builtin' | 'mcp';
+    status: string;
+    result: string;
+  }) => void;
   onPhotoRequest?: (requestId: string) => void;
   onPhotoSaved?: (info: PhotoSavedEvent) => void;
   onError?: (code: string, message: string) => void;
@@ -241,6 +248,8 @@ export class OmniRealtimeClient {
       this.callbacks.onToolResult?.({
         toolCallId: String(event.tool_call_id ?? ''),
         toolName: String(event.tool_name ?? ''),
+        serverName: typeof event.server_name === 'string' ? event.server_name : undefined,
+        source: event.source === 'mcp' ? 'mcp' : event.source === 'builtin' ? 'builtin' : undefined,
         status: String(event.status ?? ''),
         result: String(event.result ?? '')
       });

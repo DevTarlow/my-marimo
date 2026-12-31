@@ -213,10 +213,22 @@ export interface AssistantStats {
   daysActive: number;
 }
 
+export interface StoredToolCall {
+  toolCallId: string;
+  runId?: string;
+  toolName: string;
+  serverName?: string;
+  source?: 'builtin' | 'mcp';
+  arguments: Record<string, unknown>;
+  status: 'pending_confirm' | 'running' | 'completed' | 'denied' | 'error';
+  result?: string;
+}
+
 export interface StoredChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  toolCalls?: StoredToolCall[];
 }
 
 export interface ChatThread {
@@ -386,7 +398,11 @@ export const sendTextChat = (payload: {
   chatId?: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
 }) =>
-  requestJson<{ reply: string; chat: ChatThread }>('/api/chat/text', {
+  requestJson<{
+    reply: string;
+    chat: ChatThread;
+    usedTools?: Array<{ name: string; source: 'builtin' | 'mcp'; serverName?: string }>;
+  }>('/api/chat/text', {
     method: 'POST',
     body: JSON.stringify(payload)
   });

@@ -19,6 +19,7 @@ import {
   Sparkles,
   Sun,
   SwitchCamera,
+  Wrench,
   X
 } from 'lucide-react';
 import {
@@ -34,7 +35,8 @@ import {
   type PublicAppSettings,
   type ReflectionOutcome,
   type ScheduledReminder,
-  type StoredChatMessage
+  type StoredChatMessage,
+  type StoredToolCall
 } from '../lib/api';
 import { playConnectChime, unlockAudio } from '../lib/alerts';
 import { OmniAudioCapture, OmniAudioPlayer } from '../lib/omniAudio';
@@ -103,6 +105,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [busyConflict, setBusyConflict] = useState(false);
   const [toolConfirm, setToolConfirm] = useState<ToolConfirmRequest | null>(null);
   const [savedPhotoToast, setSavedPhotoToast] = useState<PhotoSavedEvent | null>(null);
+  const [toolToast, setToolToast] = useState<{
+    toolName: string;
+    serverName?: string;
+    status: string;
+    result?: string;
+  } | null>(null);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -129,6 +137,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const lastTurnCompletedAtRef = useRef(0);
   const captionHoldTimerRef = useRef<number | null>(null);
   const photoToastTimerRef = useRef<number | null>(null);
+  const photoToastAtRef = useRef(0);
+  const toolToastTimerRef = useRef<number | null>(null);
+  const pendingToolCallsRef = useRef<StoredToolCall[]>([]);
   const captionScrollRef = useRef<HTMLDivElement | null>(null);
   const isSpeakingRef = useRef(false);
   const suppressConnectChimeRef = useRef(false);
@@ -189,6 +200,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       clearCaptionHoldTimer();
       if (photoToastTimerRef.current !== null) {
         window.clearTimeout(photoToastTimerRef.current);
+      }
+      if (toolToastTimerRef.current !== null) {
+        window.clearTimeout(toolToastTimerRef.current);
       }
       stopAllMedia();
       clientRef.current?.disconnect();
@@ -273,6 +287,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       setVisionSource('off');
     }
     setToolConfirm(null);
+    pendingToolCallsRef.current = [];
     draftAssistantRef.current = '';
     joinedPrefixRef.current = '';
     if (captionText.trim()) {
@@ -410,10 +425,19 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           lastCompletedTextRef.current = displayText;
           lastTurnCompletedAtRef.current = Date.now();
         }
-        if (turnOnly) {
+        if (turnOnly || pendingToolCallsRef.current.length > 0) {
+          const turnTools =
+            pendingToolCallsRef.current.length > 0
+              ? pendingToolCallsRef.current.splice(0)
+              : undefined;
           setMessages((prev) => [
             ...prev,
-            { id: `a-${Date.now()}`, role: 'assistant', content: turnOnly }
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              content: turnOnly,
+              ...(turnTools ? { toolCalls: turnTools } : {})
+            }
           ]);
         }
         draftAssistantRef.current = '';
@@ -433,6 +457,12 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         client.sendPhotoResponse(requestId, snapshot);
       },
       onPhotoSaved: (info) => {
+        photoToastAtRef.current = Date.now();
+        if (toolToastTimerRef.current !== null) {
+          window.clearTimeout(toolToastTimerRef.current);
+          toolToastTimerRef.current = null;
+        }
+        setToolToast(null);
         setSavedPhotoToast(info);
         if (photoToastTimerRef.current !== null) {
           window.clearTimeout(photoToastTimerRef.current);
@@ -440,6 +470,47 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         photoToastTimerRef.current = window.setTimeout(() => {
           photoToastTimerRef.current = null;
           setSavedPhotoToast(null);
+        }, 4500);
+      },
+      onToolResult: (info) => {
+        const normalizedStatus: StoredToolCall['status'] =
+          info.status === 'denied' ? 'denied' : info.status === 'error' ? 'error' : 'completed';
+        pendingToolCallsRef.current.push({
+          toolCallId: info.toolCallId,
+          toolName: info.toolName,
+          ...(info.serverName ? { serverName: info.serverName } : {}),
+          ...(info.source ? { source: info.source } : {}),
+          arguments: {},
+          status: normalizedStatus,
+          result: info.result.length > 500 ? `${info.result.slice(0, 497)}...` : info.result
+        });
+
+        // Keep the richer thumbnail toast when take_photo just saved a frame.
+        if (
+          info.toolName === 'take_photo' &&
+          normalizedStatus === 'completed' &&
+          Date.now() - photoToastAtRef.current < 2000
+        ) {
+          return;
+        }
+
+        if (photoToastTimerRef.current !== null) {
+          window.clearTimeout(photoToastTimerRef.current);
+          photoToastTimerRef.current = null;
+        }
+        setSavedPhotoToast(null);
+        setToolToast({
+          toolName: info.toolName,
+          serverName: info.serverName,
+          status: normalizedStatus,
+          result: info.result
+        });
+        if (toolToastTimerRef.current !== null) {
+          window.clearTimeout(toolToastTimerRef.current);
+        }
+        toolToastTimerRef.current = window.setTimeout(() => {
+          toolToastTimerRef.current = null;
+          setToolToast(null);
         }, 4500);
       },
       onError: (code, msg) => {
@@ -563,6 +634,24 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       });
       setActiveChatId(res.chat.id);
       setMessages(res.chat.messages);
+      if (Array.isArray(res.usedTools) && res.usedTools.length > 0) {
+        const lastTool = res.usedTools[res.usedTools.length - 1]!;
+        setToolToast({
+          toolName:
+            res.usedTools.length === 1
+              ? lastTool.name
+              : res.usedTools.map((t) => t.name).join(', '),
+          serverName: res.usedTools.length === 1 ? lastTool.serverName : undefined,
+          status: 'completed'
+        });
+        if (toolToastTimerRef.current !== null) {
+          window.clearTimeout(toolToastTimerRef.current);
+        }
+        toolToastTimerRef.current = window.setTimeout(() => {
+          toolToastTimerRef.current = null;
+          setToolToast(null);
+        }, 4500);
+      }
       clearCaptionHoldTimer();
       lastCompletedTextRef.current = '';
       lastTurnCompletedAtRef.current = 0;
@@ -606,6 +695,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     joinedPrefixRef.current = '';
     setActiveChatId(undefined);
     setMessages([]);
+    pendingToolCallsRef.current = [];
     setCaptionText('');
     setCaptionPhase('recent');
     setStatusError('');
@@ -745,6 +835,25 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           />
           <span>
             Saved <code>{savedPhotoToast.file}</code>
+          </span>
+        </div>
+      )}
+      {!savedPhotoToast && toolToast && (
+        <div
+          className={`toast-pill tool-toast${toolToast.status === 'error' ? ' is-error' : ''}${toolToast.status === 'denied' ? ' is-denied' : ''}`}
+          role="status"
+          aria-live="polite"
+          title={toolToast.result}
+        >
+          <Wrench size={14} aria-hidden="true" />
+          <span>
+            {toolToast.status === 'error'
+              ? 'Tool failed: '
+              : toolToast.status === 'denied'
+                ? 'Tool declined: '
+                : 'Used '}
+            <code>{toolToast.toolName}</code>
+            {toolToast.serverName ? ` (${toolToast.serverName})` : ''}
           </span>
         </div>
       )}
@@ -981,7 +1090,25 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                 messages.map((m) => (
                   <div key={m.id} className={`msg-bubble msg-bubble--${m.role}`}>
                     <span className="msg-role">{m.role === 'user' ? 'You' : 'Marimo'}</span>
-                    <p>{m.content}</p>
+                    {m.toolCalls && m.toolCalls.length > 0 && (
+                      <div className="msg-tool-list" aria-label="Tools used">
+                        {m.toolCalls.map((tc) => (
+                          <span
+                            key={tc.toolCallId}
+                            className={`msg-tool-chip${tc.status === 'error' ? ' is-error' : ''}${tc.status === 'denied' ? ' is-denied' : ''}`}
+                            title={tc.result}
+                          >
+                            <Wrench size={11} aria-hidden="true" />
+                            <span>
+                              {tc.toolName}
+                              {tc.serverName ? ` (${tc.serverName})` : ''}
+                              {tc.status === 'error' ? ' · failed' : tc.status === 'denied' ? ' · declined' : ''}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {m.content && <p>{m.content}</p>}
                   </div>
                 ))
               )}

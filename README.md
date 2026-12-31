@@ -92,7 +92,7 @@ All tools and skills are gated behind **`omniFcEnabled`** (off by default under 
 | `snooze_reminder` | Pushes a uniquely matched active reminder forward by a number of minutes (default 15); asks instead of guessing on ambiguous matches. |
 | `remove_reminder` | Removes a matched reminder line from `REMINDERS.md`. |
 | `remove_memory` | Removes a matched pinned fact from `MEMORY.md` or style cue from `VOICE.md`. |
-| `take_photo` | Saves a snapshot from the active live camera or screen share to `data/photos/` (requesting a fresh high-res frame when available, falling back to the last streamed frame) and optionally logs it in today's daily note. |
+| `take_photo` | Saves a snapshot from the active live camera or screen share to `data/photos/` (requesting a fresh high-res frame when available, falling back to the last streamed frame) and optionally logs it in today's daily note. Prompted for explicit photo requests only; Marimo already sees live video frames directly. |
 | `load_skill` | Loads the full `SKILL.md` instructions for a skill in `data/skills/`. |
 
 - **External MCP tools:** Stdio and Streamable HTTP servers configured in `data/mcp.json` (template in `data/mcp.example.json`) expose their enabled tools alongside the built-ins (listed first so external integrations are not overshadowed). Per-server `requireConfirm` and `toolConfirmOverrides` prompt with `Allow` / `Always allow` / `Deny` cards during live voice/video calls; typed `turn_based` chat skips tools that still require confirmation.

@@ -631,7 +631,9 @@ export async function buildOmniSystemPrompt(
         ? 'You can hear and see live video frames. Describe only what you actually see or hear, and stop cleanly if interrupted.'
         : 'You are in a live full-duplex voice call. Stop cleanly if interrupted.',
       options.fcEnabled
-        ? 'Tools are enabled for this call. Call a tool only when needed, then reply briefly in plain speech.'
+        ? options.modality === 'omni'
+          ? 'Tools are enabled for this call. Call a tool only when needed, then reply briefly in plain speech. Never call take_photo unless the user explicitly asks to take, snap, or save a photo; you already see live video frames.'
+          : 'Tools are enabled for this call. Call a tool only when needed, then reply briefly in plain speech.'
         : 'Tool calling is off during this live call. Answer from context below.'
     ];
 

@@ -179,6 +179,7 @@ describe('buildOmniSystemPrompt language directive', () => {
     });
     assert.ok(liveFc.length < 1600, `expected compact FC live prompt, got ${liveFc.length} chars`);
     assert.match(liveFc, /Tools are enabled for this call/);
+    assert.match(liveFc, /Never call take_photo unless the user explicitly asks/);
     assert.match(liveFc, /## MCP Routing/);
   });
 });
@@ -220,6 +221,8 @@ describe('list_notes, snooze_reminder, and take_photo tools', () => {
   it('handles take_photo when no stream is active and when capturePhoto succeeds', async () => {
     const withoutStream = tools.getBuiltinTools().find((t) => t.name === 'take_photo');
     assert.ok(withoutStream, 'take_photo tool should exist');
+    assert.equal(withoutStream.requireConfirm, false);
+    assert.match(withoutStream.description, /ONLY when the user explicitly asks/);
     const unavailable = await withoutStream.execute({ label: 'desk' });
     assert.match(unavailable, /No active camera or screen stream/);
 

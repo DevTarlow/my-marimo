@@ -744,7 +744,19 @@ app.post('/api/chat/text', async (req, res) => {
       {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        content: reply
+        content: reply,
+        ...(usedTools.length > 0
+          ? {
+              toolCalls: usedTools.map((tool, idx) => ({
+                toolCallId: `text-tool-${Date.now()}-${idx}`,
+                toolName: tool.name,
+                ...(tool.serverName ? { serverName: tool.serverName } : {}),
+                source: tool.source,
+                arguments: {},
+                status: 'completed' as const
+              }))
+            }
+          : {})
       }
     ];
     const saved = await saveChat({

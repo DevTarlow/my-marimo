@@ -474,32 +474,63 @@ describe('OmniBridgeManager', () => {
 
     const events: Array<Record<string, unknown>> = [];
     const client = new WebSocket(`ws://127.0.0.1:${pPort}/ws/omni?mode=audio`);
-    client.on('message', (d) => events.push(JSON.parse(String(d)) as Record<string, unknown>));
-    await new Promise<void>((r) => client.once('open', () => r()));
-    client.send(JSON.stringify({ type: 'session.init', payload: { input_mode: 'audio', use_tts: true } }));
+    try {
+      client.on('message', (d) => events.push(JSON.parse(String(d)) as Record<string, unknown>));
+      await new Promise<void>((r) => client.once('open', () => r()));
+      client.send(JSON.stringify({ type: 'session.init', payload: { input_mode: 'audio', use_tts: true } }));
 
-    await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, 150));
 
-    // Verify tool_call.done executed and returned tool_result to backend
-    assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'audio' && e.audio === 'AAAA'));
-    assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'text' && e.text === 'Checking Lichen.'));
-    assert.ok(events.some((e) => e.type === 'response.done' && e.text === 'Checking Lichen.'));
-    assert.ok(events.some((e) => e.type === 'marimo.tool_result' && e.tool_call_id === 'tc_42' && e.status === 'completed'));
-    const sentResult = receivedBackend.find(
-      (m) =>
-        m.type === 'input.append' &&
-        (m.input as Record<string, unknown>)?.type === 'tool_result' &&
-        (m.input as Record<string, unknown>)?.tool_call_id === 'tc_42'
-    );
-    assert.ok(sentResult);
+      // Verify tool_call.done executed and returned tool_result to backend
+      assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'audio' && e.audio === 'AAAA'));
+      assert.ok(events.some((e) => e.type === 'response.output.delta' && e.kind === 'text' && e.text === 'Checking Lichen.'));
+      assert.ok(events.some((e) => e.type === 'response.done' && e.text === 'Checking Lichen.'));
+      assert.ok(
+        events.some(
+          (e) =>
+            e.type === 'marimo.tool_result' &&
+            e.tool_call_id === 'tc_42' &&
+            e.status === 'completed' &&
+            e.source === 'mcp' &&
+            e.server_name === 'lichen-mcp'
+        )
+      );
+      const sentResult = receivedBackend.find(
+        (m) =>
+          m.type === 'input.append' &&
+          (m.input as Record<string, unknown>)?.type === 'tool_result' &&
+          (m.input as Record<string, unknown>)?.tool_call_id === 'tc_42'
+      );
+      assert.ok(sentResult);
 
-    client.close();
-    await new Promise((r) => setTimeout(r, 80));
-    client.terminate();
-    for (const c of wss.clients) c.terminate();
-    server.closeAllConnections?.();
-    await new Promise<void>((r) => wss.close(() => r()));
-    await new Promise<void>((r) => server.close(() => r()));
+      client.close();
+      await new Promise((r) => setTimeout(r, 80));
+      const chatsDir = path.join(tmpDir, 'chats');
+      const chatFiles = await fs.readdir(chatsDir);
+      assert.ok(chatFiles.length > 0, 'expected persisted chat transcript');
+      let withTool: { toolCalls?: Array<{ toolCallId: string; toolName: string; serverName?: string; source?: string; status: string }> } | undefined;
+      for (const file of chatFiles) {
+        const savedChat = JSON.parse(await fs.readFile(path.join(chatsDir, file), 'utf8')) as {
+          messages: Array<{ role: string; toolCalls?: Array<{ toolCallId: string; toolName: string; serverName?: string; source?: string; status: string }> }>;
+        };
+        const found = savedChat.messages.find((m) => m.toolCalls?.some((tc) => tc.toolCallId === 'tc_42'));
+        if (found) {
+          withTool = found;
+          break;
+        }
+      }
+      assert.ok(withTool, 'expected tool call persisted on assistant message');
+      assert.equal(withTool.toolCalls?.[0]?.toolName, 'get_my_snapshot');
+      assert.equal(withTool.toolCalls?.[0]?.serverName, 'lichen-mcp');
+      assert.equal(withTool.toolCalls?.[0]?.source, 'mcp');
+      assert.equal(withTool.toolCalls?.[0]?.status, 'completed');
+    } finally {
+      client.terminate();
+      for (const c of wss.clients) c.terminate();
+      server.closeAllConnections?.();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 
   it('requests a fresh snapshot on take_photo and emits marimo.photo_saved', async () => {
@@ -582,6 +613,17 @@ describe('OmniBridgeManager', () => {
     assert.equal(savedEvt.source, 'fresh');
     assert.match(String(savedEvt.file), /^photos\/.*-whiteboard\.jpg$/);
     assert.match(String(savedEvt.url), /^\/api\/photos\/.*-whiteboard\.jpg$/);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === 'marimo.tool_result' &&
+          e.tool_call_id === 'tc_photo' &&
+          e.tool_name === 'take_photo' &&
+          e.source === 'builtin' &&
+          e.status === 'completed'
+      ),
+      'expected marimo.tool_result for take_photo with builtin source'
+    );
 
     const diskPath = path.join(tmpDir, String(savedEvt.file));
     const stat = await fs.stat(diskPath);

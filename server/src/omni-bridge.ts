@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer } from 'ws';
-import { saveChat, type ChatMode, type StoredChatMessage } from './chats.js';
+import { saveChat, type ChatMode, type StoredChatMessage, type StoredToolCall } from './chats.js';
 import { VOICES_DIR, normalizeEndpoint, type AppSettings, type McpConfig } from './config.js';
 import type { McpManager } from './mcp.js';
 import { buildOmniSystemPrompt } from './memory.js';
@@ -286,6 +286,7 @@ interface ActiveSessionHandle {
   backendHttpBase: string;
   backendSessionId: string;
   messages: StoredChatMessage[];
+  pendingToolCalls: StoredToolCall[];
   currentResponseId: string | null;
   currentAssistantText: string;
   lastVideoFrameBase64: string | null;
@@ -595,6 +596,7 @@ export class OmniBridgeManager {
       backendHttpBase,
       backendSessionId: '',
       messages: [],
+      pendingToolCalls: [],
       currentResponseId: null,
       currentAssistantText: '',
       lastVideoFrameBase64: null,
@@ -614,7 +616,7 @@ export class OmniBridgeManager {
           pendingPhoto.resolve(null);
         }
         handle.pendingPhotoRequests.clear();
-        flushAssistantDraft(handle);
+        flushAssistantDraft(handle, { flushToolOnly: true });
         await persistSessionTranscript(handle);
 
         if (handle.backendWs) {
@@ -1118,21 +1120,38 @@ export class OmniBridgeManager {
     }
 
     let resultContent: string;
+    let status: 'completed' | 'denied' | 'error' = 'completed';
     if (!approved) {
       resultContent = 'User declined this tool call.';
+      status = 'denied';
     } else {
       try {
         resultContent = await tool.execute(args);
       } catch (err) {
         resultContent = `Tool error: ${err instanceof Error ? err.message : String(err)}`;
+        status = 'error';
       }
     }
+
+    const compactResult =
+      resultContent.length > 500 ? `${resultContent.slice(0, 497)}...` : resultContent;
+    handle.pendingToolCalls.push({
+      toolCallId,
+      toolName: tool.displayName,
+      ...(tool.serverName ? { serverName: tool.serverName } : {}),
+      source: tool.source,
+      arguments: args,
+      status,
+      result: compactResult
+    });
 
     sendJson(handle.clientWs, {
       type: 'marimo.tool_result',
       tool_call_id: toolCallId,
       tool_name: tool.displayName,
-      status: approved ? 'completed' : 'denied',
+      ...(tool.serverName ? { server_name: tool.serverName } : {}),
+      source: tool.source,
+      status,
       result: resultContent
     });
 
@@ -1154,13 +1173,21 @@ function isToolCallEvent(event: Record<string, unknown>): boolean {
   return type === 'response.tool_call.done' || type === 'response.tool_call' || type === 'tool_call';
 }
 
-function flushAssistantDraft(handle: ActiveSessionHandle): void {
+function flushAssistantDraft(
+  handle: ActiveSessionHandle,
+  options: { flushToolOnly?: boolean } = {}
+): void {
   const text = handle.currentAssistantText.trim();
-  if (!text) return;
+  const toolCalls =
+    handle.pendingToolCalls.length > 0 && (text || options.flushToolOnly)
+      ? handle.pendingToolCalls.splice(0)
+      : undefined;
+  if (!text && !toolCalls) return;
   handle.messages.push({
     id: `msg-${crypto.randomUUID().slice(0, 8)}`,
     role: 'assistant',
-    content: text
+    content: text,
+    ...(toolCalls ? { toolCalls } : {})
   });
   handle.currentAssistantText = '';
   handle.currentResponseId = null;

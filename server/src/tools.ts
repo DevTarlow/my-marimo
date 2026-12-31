@@ -311,7 +311,8 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
     {
       name: 'take_photo',
       displayName: 'take_photo',
-      description: 'Save a snapshot from active camera/screen share to data/photos/.',
+      description:
+        'Save a camera/screen snapshot to data/photos/ ONLY when the user explicitly asks to take, snap, or save a photo (live video is already visible without it).',
       inputSchema: {
         type: 'object',
         properties: {

@@ -52,7 +52,7 @@ sections and voice; leave untouched prose alone.
 ## Layout
 
 - `server/src/index.ts`: Express 5 app, REST routes, static SPA serving (`web/dist`), HTTP loopback + optional LAN HTTPS server startup, `/ws/omni` upgrade routing, and LAN auth/admin guards.
-- `server/src/omni-bridge.ts`: Native MIT Node/TS WebSocket bridge replacing Python `gateway.py` + `worker.py`; single-session lock with takeover, `SOUL`/`MEMORY`/`VOICE`/due-reminders injection, `fc_duplex` legacy-key stripping, gated tool confirmation relay, transcript persistence, and `turn_based` text runner.
+- `server/src/omni-bridge.ts`: Native MIT Node/TS WebSocket bridge replacing Python `gateway.py` + `worker.py`; single-session lock with takeover, `SOUL`/`MEMORY`/`VOICE`/due-reminders injection, `fc_duplex` legacy-key stripping, gated tool confirmation relay, tool-result broadcasting (`marimo.tool_result`), transcript persistence (including `toolCalls`), and `turn_based` text runner.
 - `server/src/runtime.ts`: Managed `llama-omni-server` lifecycle, 10-file `openbmb/MiniCPM-o-5_5-gguf` manifest, sequential atomic resumable `.part` downloads, hardware probe & `-ncmoe` auto-tuning, binary discovery, and automatic `/v1/stream/omni_init` handshake.
 - `server/src/lan.ts`: Self-signed TLS certificate generation (`openssl`) into `data/certs/`, 6-digit single-use pairing PIN, SHA-256-hashed device token storage in `data/lan-devices.json`, and cookie/bearer verification.
 - `server/src/origin.ts`: CORS origin allowlist for loopback and explicitly configured LAN HTTPS origins.
@@ -67,7 +67,7 @@ sections and voice; leave untouched prose alone.
 - `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, `buildSystemPrompt`, `buildOmniSystemPrompt`, and `getAssistantStats` (with `getCompanionStats` alias).
 - `server/src/config.ts`: Omni-first settings and MCP config types, defaults, sanitizers, and `toPublicSettings` key masking.
 - `web/src/App.tsx`: Thin SPA shell wiring `LiveStage`, `PairingScreen`, `MemoryDrawer`, `SettingsModal`, `OnboardingModal`, due-reminder polling, and Light/Dark Moss themes.
-- `web/src/components/LiveStage.tsx`: Original adaptive pond stage with living `MarimoOrb`, camera/screen pip, fading live captions, floating bottom dock, slide-over Sessions drawer, inline composer/transcript sheet, tool confirmation card, and Help modal.
+- `web/src/components/LiveStage.tsx`: Original adaptive pond stage with living `MarimoOrb`, camera/screen pip, fading live captions, floating bottom dock, slide-over Sessions drawer, inline composer/transcript sheet (with tool-call chips), live tool-activity and photo toasts, tool confirmation card, and Help modal.
 - `web/src/components/MarimoOrb.tsx`: Audio-reactive glass terrarium moss-ball presence (`marimo-logo.png` floating in dual-layer canvas water with swooshing slosh physics, synthesizer surface waves, rising oxygen bubbles, and reduced-motion static fallback).
 - `web/src/components/PairingScreen.tsx`: Mobile-friendly 6-digit PIN pairing gate for LAN HTTPS clients.
 - `web/src/components/ModalDialog.tsx`: Native `<dialog>` modal wrapper with `showModal()`, `closedby="any"`, Safari pointerdown/up fallback, and scroll containment.

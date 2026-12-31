@@ -1841,6 +1841,55 @@ dialog::backdrop {
   border: 1px solid var(--border-strong);
 }
 
+.tool-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(92vw, 440px);
+}
+
+.tool-toast code {
+  font-size: 0.84em;
+}
+
+.tool-toast.is-error {
+  border-color: color-mix(in srgb, #b84a39 55%, var(--border-strong));
+  color: #b84a39;
+}
+
+.tool-toast.is-denied {
+  opacity: 0.88;
+}
+
+.msg-tool-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.msg-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+}
+
+.msg-tool-chip.is-error {
+  border-color: color-mix(in srgb, #b84a39 45%, var(--border));
+  color: #b84a39;
+}
+
+.msg-tool-chip.is-denied {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
 /* ── Adaptive Breakpoints (Narrow Window & Phone Portrait) ───────────────── */
 
 @media (max-width: 680px) {
