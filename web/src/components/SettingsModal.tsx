@@ -284,9 +284,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="segmented">
                   {(
                     [
-                      ['external-gateway', 'Gateway / API'],
                       ['external-engine', 'External Engine'],
-                      ['managed', 'Managed Local']
+                      ['managed', 'Managed Local'],
+                      ['external-gateway', 'Gateway / API']
                     ] as Array<[RuntimeMode, string]>
                   ).map(([val, label]) => (
                     <button

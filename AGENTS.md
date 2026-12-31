@@ -83,7 +83,7 @@ sections and voice; leave untouched prose alone.
 - `server/src/skills.ts`: `data/skills/*/SKILL.md` frontmatter scanner and on-demand loader.
 - `server/src/reminders.ts`: `@YYYY-MM-DD HH:MM` due reminder checks, state deduplication, snooze, and grounded greeting.
 - `server/src/mcp.ts`: MCP client manager for stdio and Streamable HTTP.
-- `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, `buildSystemPrompt`, `buildOmniSystemPrompt`, and `getAssistantStats` (with `getCompanionStats` alias).
+- `server/src/memory.ts`: Markdown memory files (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`), daily notes, ranked search, `buildSystemPrompt`, `buildOmniSystemPrompt`, and `getAssistantStats`.
 - `server/src/config.ts`: Omni-first settings and MCP config types, defaults, sanitizers, and `toPublicSettings` key masking.
 - `web/src/App.tsx`: Thin SPA shell wiring `LiveStage`, `PairingScreen`, `MemoryDrawer`, `SettingsModal`, `OnboardingModal`, due-reminder polling, and Light/Dark Moss themes.
 - `web/src/components/LiveStage.tsx`: Original adaptive pond stage with living `MarimoOrb`, camera/screen pip, fading live captions, floating bottom dock, slide-over Sessions drawer, inline composer/transcript sheet (with tool-call chips), live tool-activity and photo toasts, tool confirmation card, and Help modal.

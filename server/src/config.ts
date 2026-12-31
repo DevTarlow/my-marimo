@@ -84,7 +84,7 @@ export interface McpConfig {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  runtimeMode: 'external-gateway',
+  runtimeMode: 'external-engine',
   omniEngineUrl: 'http://127.0.0.1:19095',
   omniGatewayUrl: 'ws://127.0.0.1:8066/v1/realtime',
   omniApiKey: '',

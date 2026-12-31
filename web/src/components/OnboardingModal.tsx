@@ -62,7 +62,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             ? 'managed'
             : omniRes?.connected
               ? settings.runtimeMode
-              : 'external-gateway';
+              : 'external-engine';
         setRecommendedMode(rec);
         if (!omniRes?.connected) setMode(rec);
       }
@@ -224,21 +224,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <div className="mode-cards">
                   <button
                     type="button"
-                    className={`mode-card${mode === 'external-gateway' ? ' active' : ''}`}
-                    onClick={() => {
-                      setMode('external-gateway');
-                      setTestResult(null);
-                    }}
-                  >
-                    <Radio size={18} aria-hidden="true" />
-                    <strong>
-                      Connect to a cloud or local server
-                      {recommendedMode === 'external-gateway' ? ' (Recommended)' : ''}
-                    </strong>
-                    <span>Use an existing realtime gateway or hosted API.</span>
-                  </button>
-                  <button
-                    type="button"
                     className={`mode-card${mode === 'external-engine' ? ' active' : ''}`}
                     onClick={() => {
                       setMode('external-engine');
@@ -246,8 +231,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     }}
                   >
                     <Server size={18} aria-hidden="true" />
-                    <strong>Use an already-running engine</strong>
-                    <span>Connect directly to a running local engine server.</span>
+                    <strong>
+                      Use an already-running engine
+                      {recommendedMode === 'external-engine' ? ' (Recommended)' : ''}
+                    </strong>
+                    <span>Connect directly to a running local llama-omni-server.</span>
                   </button>
                   <button
                     type="button"
@@ -263,6 +251,21 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       {recommendedMode === 'managed' ? ' (Recommended)' : ''}
                     </strong>
                     <span>Let Marimo download the model files (23 GB) and start the local engine.</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-card${mode === 'external-gateway' ? ' active' : ''}`}
+                    onClick={() => {
+                      setMode('external-gateway');
+                      setTestResult(null);
+                    }}
+                  >
+                    <Radio size={18} aria-hidden="true" />
+                    <strong>
+                      Connect to a gateway or API
+                      {recommendedMode === 'external-gateway' ? ' (Recommended)' : ''}
+                    </strong>
+                    <span>Compatibility option for an existing realtime gateway or hosted API.</span>
                   </button>
                 </div>
 

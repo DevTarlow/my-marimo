@@ -53,7 +53,7 @@ On first load, the 3-step setup wizard checks your hardware and lets you pick:
 
 1. **External `llama-omni-server` (primary):** Point directly at `http://127.0.0.1:19095` — My Marimo's Node WebSocket bridge speaks `/backend` natively.
 2. **Managed Local Runtime (primary):** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Backend & Models** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
-3. **Realtime Gateway / API (compatibility):** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side). Note: `data/settings.json` currently still defaults to `external-gateway` until that default is updated in a follow-up change.
+3. **Realtime Gateway / API (compatibility):** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side).
 
 ### Optional: Build `llama-omni-server`
 

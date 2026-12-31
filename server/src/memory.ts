@@ -711,13 +711,7 @@ export async function buildOmniSystemPrompt(
   return extras.length > 0 ? `${head}\n\n${extras.join('\n')}` : head;
 }
 
-export type AssistantStats = CompanionStats;
-
-export async function getAssistantStats(): Promise<AssistantStats> {
-  return getCompanionStats();
-}
-
-export interface CompanionStats {
+export interface AssistantStats {
   totalNotes: number;
   totalChats: number;
   memoryFactsCount: number;
@@ -725,7 +719,7 @@ export interface CompanionStats {
   daysActive: number;
 }
 
-export async function getCompanionStats(): Promise<CompanionStats> {
+export async function getAssistantStats(): Promise<AssistantStats> {
   await ensureDataDir();
   const [files, chats, memoryContent, voiceContent] = await Promise.all([
     listMemoryFiles(),

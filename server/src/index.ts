@@ -622,15 +622,6 @@ app.get('/api/assistant/stats', async (_req, res) => {
   }
 });
 
-// Backwards-compatible alias
-app.get('/api/companion/stats', async (_req, res) => {
-  try {
-    res.json(await getAssistantStats());
-  } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
-  }
-});
-
 // ── MCP ────────────────────────────────────────────────────────────────────
 
 app.get('/api/mcp', async (req, res) => {
