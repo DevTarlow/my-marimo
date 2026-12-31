@@ -463,6 +463,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </div>
                       </div>
+                      <div className="field-stack" style={{ marginTop: 10 }}>
+                        <label className="field-label" htmlFor="st-ctx">Context window (-c)</label>
+                        <select
+                          id="st-ctx"
+                          className="text-input"
+                          value={settings.omniContextSize}
+                          onChange={(e) => void patch({ omniContextSize: Number(e.target.value) })}
+                        >
+                          <option value={8192}>8,192 tokens (saves VRAM on 12 GB GPUs)</option>
+                          <option value={12288}>12,288 tokens</option>
+                          <option value={16384}>16,384 tokens (default)</option>
+                          <option value={24576}>24,576 tokens</option>
+                          <option value={32768}>32,768 tokens (high VRAM)</option>
+                        </select>
+                      </div>
                     </details>
                   </div>
                 )}
@@ -632,6 +647,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => void patch({ omniFcEnabled: e.target.checked })}
                   />
                 </label>
+                {settings.runtimeMode === 'managed' &&
+                  omniStatus?.runtime.running &&
+                  omniStatus.runtime.fcMode !== settings.omniFcEnabled && (
+                    <p className="inline-note">
+                      Restart the managed engine in <strong>Settings → Connection</strong> to apply this tool-calling change.
+                    </p>
+                  )}
               </div>
             )}
 

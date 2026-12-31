@@ -54,16 +54,22 @@ describe('MiniCPM-o 5.5 runtime helpers', () => {
       port: 19096,
       moeCpuLayers: 35,
       contextSize: 16384,
-      cpuCores: 12
+      cpuCores: 16
     });
     assert.ok(args.includes('-ncmoe') && args.includes('35'));
     assert.ok(args.includes('--port') && args.includes('19096'));
     assert.ok(args.includes('--no-mmap'));
+    assert.equal(args[args.indexOf('-t') + 1], '6');
+    assert.equal(args[args.indexOf('-tb') + 1], '10');
 
     const init = buildOmniInitPayload({ fcMode: false, outputDir: '/tmp/out' });
     assert.equal(init.media_type, 2);
     assert.equal(init.duplex_mode, true);
     assert.equal(init.use_tts, true);
     assert.equal(init.fc_mode, false);
+    assert.equal('vision_backend' in init, false);
+
+    const metalInit = buildOmniInitPayload({ fcMode: true, outputDir: '/tmp/out', visionBackend: 'metal' });
+    assert.equal(metalInit.vision_backend, 'metal');
   });
 });

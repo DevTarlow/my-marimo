@@ -45,7 +45,6 @@ export interface UnifiedTool {
   originalName?: string;
   requireConfirm: boolean;
   execute: (args: Record<string, unknown>) => Promise<string>;
-  getWrittenFile?: (resultText: string) => string | undefined;
 }
 
 export interface OpenAiToolDefinition {
@@ -112,16 +111,6 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
         const date = typeof args.date === 'string' ? args.date : undefined;
         const saved = await appendDailyNote(text, date);
         return `Added note to ${saved.file}: ${saved.entry}`;
-      },
-      getWrittenFile: (resultText) => {
-        if (resultText.startsWith('Saved pinned fact to MEMORY.md:')) {
-          return 'MEMORY.md';
-        }
-        if (resultText.startsWith('Saved style preference to VOICE.md:')) {
-          return 'VOICE.md';
-        }
-        const noteMatch = resultText.match(/^Added note to (notes\/[a-zA-Z0-9_.-]+\.md):/);
-        return noteMatch ? noteMatch[1] : undefined;
       }
     },
     {
@@ -188,9 +177,7 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
         const due = typeof args.due === 'string' ? args.due : undefined;
         const saved = await appendReminder(task, due);
         return `Added reminder to ${saved.file}: ${saved.entry}`;
-      },
-      getWrittenFile: (resultText) =>
-        resultText.startsWith('Added reminder to REMINDERS.md:') ? 'REMINDERS.md' : undefined
+      }
     },
     {
       name: 'complete_reminder',
@@ -225,9 +212,7 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
           return `Reminder in ${result.file} is already marked ${done ? 'done' : 'not done'}: ${result.entry}`;
         }
         return `Marked reminder as ${done ? 'done' : 'not done'} in ${result.file}: ${result.entry}`;
-      },
-      getWrittenFile: (resultText) =>
-        resultText.startsWith('Marked reminder as ') ? 'REMINDERS.md' : undefined
+      }
     },
     {
       name: 'snooze_reminder',
@@ -259,9 +244,7 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
           return `${AMBIGUOUS_REMINDER_PREFIX} ${result.matches.length} reminders match "${query}". No changes were made. Do not call snooze_reminder again in this turn; ask the user which specific reminder to snooze:\n${result.matches.join('\n')}`;
         }
         return `Snoozed reminder in ${result.file} to @${result.dueLabel}: ${result.entry}`;
-      },
-      getWrittenFile: (resultText) =>
-        resultText.startsWith('Snoozed reminder in REMINDERS.md') ? 'REMINDERS.md' : undefined
+      }
     },
     {
       name: 'list_notes',
@@ -361,9 +344,7 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
         }
         const result = await removeReminder(query);
         return formatRemoveResult('reminder', 'reminders', query, result);
-      },
-      getWrittenFile: (resultText) =>
-        resultText.startsWith('Removed reminder from REMINDERS.md:') ? 'REMINDERS.md' : undefined
+      }
     },
     {
       name: 'remove_memory',
@@ -392,15 +373,6 @@ export function getBuiltinTools(context?: BuiltinToolContext): UnifiedTool[] {
         }
         const result = await removePinnedMemory(query);
         return formatRemoveResult('pinned memory', 'pinned memories', query, result);
-      },
-      getWrittenFile: (resultText) => {
-        if (resultText.startsWith('Removed pinned memory from MEMORY.md:')) {
-          return 'MEMORY.md';
-        }
-        if (resultText.startsWith('Removed style preference from VOICE.md:')) {
-          return 'VOICE.md';
-        }
-        return undefined;
       }
     },
     {

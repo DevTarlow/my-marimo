@@ -6,7 +6,17 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    strictPort: false
+    strictPort: false,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3456',
+        changeOrigin: true
+      },
+      '/ws/omni': {
+        target: 'ws://127.0.0.1:3456',
+        ws: true
+      }
+    }
   },
   build: {
     outDir: 'dist',

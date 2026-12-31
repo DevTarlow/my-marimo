@@ -691,15 +691,6 @@ export async function buildOmniSystemPrompt(
   const base = await buildSystemPrompt({ mcpSection: options.fcEnabled ? options.mcpSection : undefined });
   const extras: string[] = [];
 
-  if (isLiveVoice) {
-    extras.push(
-      '## Live Voice Mode',
-      options.modality === 'omni'
-        ? 'You are in a live full-duplex audio and video session. Describe only what you actually see or hear, respond naturally in short spoken sentences, and stop cleanly if interrupted.'
-        : 'You are in a live full-duplex voice session. Respond naturally in short spoken sentences and stop cleanly if interrupted.'
-    );
-  }
-
   if (Array.isArray(options.dueReminders) && options.dueReminders.length > 0) {
     extras.push(
       '## Due Reminders',

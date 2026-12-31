@@ -61,10 +61,11 @@ export function sanitizeChatId(raw: string): string {
 
 export function deriveChatTitle(messages: StoredChatMessage[]): string {
   const firstUser = messages.find((m) => m.role === 'user' && m.content.trim().length > 0);
-  if (!firstUser) {
+  const seed = firstUser ?? messages.find((m) => m.role === 'assistant' && m.content.trim().length > 0);
+  if (!seed) {
     return 'New conversation';
   }
-  const singleLine = firstUser.content.replace(/\s+/g, ' ').trim();
+  const singleLine = seed.content.replace(/\s+/g, ' ').trim();
   return singleLine.length > 48 ? `${singleLine.slice(0, 45).trimEnd()}...` : singleLine;
 }
 

@@ -89,10 +89,22 @@ export function resolveBackendWsUrl(settings: AppSettings, managedEngineUrl?: st
     return parsed.toString();
   }
 
-  const engineBase =
-    settings.runtimeMode === 'managed' && managedEngineUrl
-      ? normalizeEndpoint(managedEngineUrl)
-      : normalizeEndpoint(settings.omniEngineUrl);
+  if (settings.runtimeMode === 'managed') {
+    if (!managedEngineUrl) {
+      throw new OmniUnreachableError(
+        'Managed local engine is not running. Start it in Settings → Connection or switch to External Engine.'
+      );
+    }
+    const parsed = new URL(normalizeEndpoint(managedEngineUrl));
+    parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    const nextPath = cleanPath.endsWith('/backend') ? cleanPath : `${cleanPath}/backend`;
+    parsed.pathname = nextPath.replace(/\/{2,}/g, '/');
+    parsed.search = '';
+    return parsed.toString();
+  }
+
+  const engineBase = normalizeEndpoint(settings.omniEngineUrl);
   if (!engineBase) throw new Error('Omni engine URL is not configured.');
   const parsed = new URL(engineBase);
   parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -115,10 +127,11 @@ export function resolveBackendHttpBase(settings: AppSettings, managedEngineUrl?:
     return parsed.toString().replace(/\/+$/, '');
   }
 
-  const base =
-    settings.runtimeMode === 'managed' && managedEngineUrl
-      ? normalizeEndpoint(managedEngineUrl)
-      : normalizeEndpoint(settings.omniEngineUrl);
+  if (settings.runtimeMode === 'managed') {
+    return managedEngineUrl ? normalizeEndpoint(managedEngineUrl).replace(/\/backend\/?$/, '') : '';
+  }
+
+  const base = normalizeEndpoint(settings.omniEngineUrl);
   return base.replace(/\/backend\/?$/, '');
 }
 
@@ -136,7 +149,10 @@ export async function checkOmniBackendStatus(
       model: DEFAULT_OMNI_MODEL_ID,
       fcEnabled: settings.omniFcEnabled,
       activeSession,
-      error: 'No omni endpoint configured.'
+      error:
+        settings.runtimeMode === 'managed'
+          ? 'Managed local engine is not running. Start it in Settings → Connection or switch to External Engine.'
+          : 'No omni endpoint configured.'
     };
   }
 

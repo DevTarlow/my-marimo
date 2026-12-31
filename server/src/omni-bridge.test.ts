@@ -15,7 +15,11 @@ const { McpManager } = await import('./mcp.js');
 type McpManagerInstance = import('./mcp.js').McpManager;
 const {
   OmniBridgeManager,
+  OmniUnreachableError,
   buildNormalizedSessionInit,
+  checkOmniBackendStatus,
+  resolveBackendHttpBase,
+  resolveBackendWsUrl,
   wrapFcUpstreamEvent
 } = await import('./omni-bridge.js');
 const { parseTextToolCall, runTextChatWithTools } = await import('./tools.js');
@@ -190,6 +194,20 @@ describe('omni-bridge protocol helpers', () => {
       input: { type: 'tool_result', tool_call_id: 'call_1', content: 'saved' }
     });
     assert.equal(wrapFcUpstreamEvent({ type: 'unknown' }), null);
+  });
+
+  it('does not silently fall back to external omniEngineUrl when managed mode is stopped', async () => {
+    const managedSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      runtimeMode: 'managed',
+      omniEngineUrl: 'http://127.0.0.1:19095'
+    };
+    assert.equal(resolveBackendHttpBase(managedSettings, null), '');
+    assert.throws(() => resolveBackendWsUrl(managedSettings, null), OmniUnreachableError);
+    const status = await checkOmniBackendStatus(managedSettings, { managedEngineUrl: null });
+    assert.equal(status.connected, false);
+    assert.equal(status.targetUrl, '');
+    assert.match(status.error ?? '', /Managed local engine is not running/i);
   });
 });
 

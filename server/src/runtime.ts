@@ -398,8 +398,12 @@ export function buildOmniServerArgs(options: {
   contextSize: number;
   cpuCores: number;
 }): string[] {
-  const threads = Math.max(2, Math.min(8, options.cpuCores));
-  const threadsBatch = Math.max(threads, Math.min(12, options.cpuCores));
+  // On 12+ thread desktop CPUs (including hybrid P+E architectures), 6 decode threads
+  // avoid barrier-syncing on slower E-cores during MoE CPU offload while 10 batch threads
+  // keep prompt prefill fast.
+  const threads =
+    options.cpuCores >= 12 ? 6 : Math.max(2, Math.min(8, options.cpuCores));
+  const threadsBatch = Math.max(threads, Math.min(10, options.cpuCores));
   return [
     '-m',
     options.modelPath,
@@ -443,7 +447,7 @@ export function buildOmniInitPayload(options: {
     duplex_mode: true,
     use_tts: true,
     fc_mode: options.fcMode,
-    vision_backend: options.visionBackend ?? 'metal',
+    ...(options.visionBackend ? { vision_backend: options.visionBackend } : {}),
     vision_coreml_model_path: '',
     output_dir: options.outputDir
   };
@@ -602,7 +606,8 @@ export class LlamaOmniManager {
         body: JSON.stringify(
           buildOmniInitPayload({
             fcMode: settings.omniFcEnabled,
-            outputDir: OMNI_OUTPUT_DIR
+            outputDir: OMNI_OUTPUT_DIR,
+            visionBackend: hw.accel === 'metal' ? 'metal' : undefined
           })
         ),
         signal: AbortSignal.timeout(300_000)
