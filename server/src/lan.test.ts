@@ -4,7 +4,14 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { LAN_COOKIE_NAME, LanAuthManager, isLanAdminRoute, parseCookieValue, scoreLanCandidate } from './lan.js';
+import {
+  LAN_COOKIE_NAME,
+  LanAuthManager,
+  isLanAdminRoute,
+  isProxiedRemoteRequest,
+  parseCookieValue,
+  scoreLanCandidate
+} from './lan.js';
 
 describe('LanAuthManager', () => {
   it('pairs a device with a valid 6-digit PIN, verifies cookie/bearer token, and revokes it', async () => {
@@ -87,5 +94,12 @@ describe('LanAuthManager', () => {
     assert.equal(isLanAdminRoute('POST', '/api/lan/toggle'), true);
     assert.equal(isLanAdminRoute('GET', '/api/voices'), true);
     assert.equal(isLanAdminRoute('GET', '/api/settings'), false);
+  });
+
+  it('detects reverse-proxied remote requests (Tailscale / Cloudflare)', () => {
+    assert.equal(isProxiedRemoteRequest({ headers: {} } as unknown as IncomingMessage), false);
+    assert.equal(isProxiedRemoteRequest({ headers: { 'x-forwarded-for': '203.0.113.5' } } as unknown as IncomingMessage), true);
+    assert.equal(isProxiedRemoteRequest({ headers: { 'cf-connecting-ip': '203.0.113.5' } } as unknown as IncomingMessage), true);
+    assert.equal(isProxiedRemoteRequest({ headers: { 'tailscale-user-login': 'tarlow@example.com' } } as unknown as IncomingMessage), true);
   });
 });

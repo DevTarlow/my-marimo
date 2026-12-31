@@ -162,10 +162,16 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
 
     let rafId = 0;
     let lastTs = 0;
+    let lastDrawTs = 0;
     let simTime = 0;
     let smoothAmp = 0;
     let smoothSynth = 0;
     let smoothFill = 0.65;
+    let paletteVersion = 0;
+    let cachedGradKey = '';
+    let cachedBackGrad: CanvasGradient | null = null;
+    let cachedFrontGrad: CanvasGradient | null = null;
+    let sleepyRenderedKey = '';
 
     const syncCanvasSize = (pxSize: number) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -282,10 +288,20 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
       backCtx.lineTo(0, orbSize);
       backCtx.closePath();
 
-      const backGrad = backCtx.createLinearGradient(0, baseY - orbSize * 0.08, 0, orbSize);
-      backGrad.addColorStop(0, palette.backTop);
-      backGrad.addColorStop(1, palette.backBottom);
-      backCtx.fillStyle = backGrad;
+      const gradKey = `${paletteVersion}|${orbSize}|${Math.round(baseY)}`;
+      if (gradKey !== cachedGradKey || !cachedBackGrad || !cachedFrontGrad) {
+        cachedGradKey = gradKey;
+        const bg = backCtx.createLinearGradient(0, baseY - orbSize * 0.08, 0, orbSize);
+        bg.addColorStop(0, palette.backTop);
+        bg.addColorStop(1, palette.backBottom);
+        cachedBackGrad = bg;
+
+        const fg = frontCtx.createLinearGradient(0, baseY - orbSize * 0.04, 0, orbSize);
+        fg.addColorStop(0, palette.frontTop);
+        fg.addColorStop(1, palette.frontBottom);
+        cachedFrontGrad = fg;
+      }
+      backCtx.fillStyle = cachedBackGrad;
       backCtx.fill();
 
       // Subtle underwater caustic glow near the bottom of the glass ball
@@ -359,10 +375,7 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
       frontCtx.lineTo(0, orbSize);
       frontCtx.closePath();
 
-      const frontGrad = frontCtx.createLinearGradient(0, baseY - orbSize * 0.04, 0, orbSize);
-      frontGrad.addColorStop(0, palette.frontTop);
-      frontGrad.addColorStop(1, palette.frontBottom);
-      frontCtx.fillStyle = frontGrad;
+      frontCtx.fillStyle = cachedFrontGrad!;
       frontCtx.fill();
 
       // Clip rising oxygen bubbles strictly beneath the moving water surface
@@ -456,8 +469,28 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
         stopLoop();
         return;
       }
-      const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60;
+      const { state: orbState, size: orbSize } = livePropsRef.current;
+      if (orbState === 'sleepy') {
+        const key = `${paletteVersion}|${orbSize}`;
+        if (sleepyRenderedKey !== key) {
+          drawFrame(0, true);
+          sleepyRenderedKey = key;
+        }
+        lastTs = ts;
+        lastDrawTs = ts;
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      sleepyRenderedKey = '';
+      // Throttle calm idle/muted states to ~20 FPS to save phone battery.
+      const minIntervalMs = orbState === 'idle' || orbState === 'muted' ? 50 : 0;
+      if (minIntervalMs > 0 && lastDrawTs && ts - lastDrawTs < minIntervalMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      const dt = lastTs ? Math.min(0.08, (ts - lastTs) / 1000) : 1 / 60;
       lastTs = ts;
+      lastDrawTs = ts;
       drawFrame(dt, false);
       rafId = window.requestAnimationFrame(tick);
     };
@@ -488,6 +521,8 @@ export const MarimoOrb: React.FC<MarimoOrbProps> = ({
     // Keep canvas colors synchronized when switching Light Moss / Dark Moss theme
     const themeObserver = new MutationObserver(() => {
       palette = readWaterPalette(vessel);
+      paletteVersion += 1;
+      sleepyRenderedKey = '';
       if (reducedMotion) drawFrame(0, true);
     });
     themeObserver.observe(document.documentElement, {

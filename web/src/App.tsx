@@ -75,12 +75,13 @@ export const App: React.FC = () => {
     }
   }, [settings?.theme]);
 
-  // Light polling for omni health & due reminders (pauses when tab/PWA is hidden; silent chime during live calls).
+  // Light polling for omni health & due reminders (pauses when tab/PWA is hidden;
+  // skips /api/omni/status during active live calls since the WebSocket reports disconnects).
   useEffect(() => {
     if (needsPairing) return;
     const pollOnce = async () => {
       const [omni, due] = await Promise.all([
-        getOmniStatus().catch(() => null),
+        liveActiveRef.current ? Promise.resolve(null) : getOmniStatus().catch(() => null),
         getDueReminders(true).catch(() => null)
       ]);
       if (omni) setOmniStatus(omni);
@@ -101,7 +102,7 @@ export const App: React.FC = () => {
     let timer: number | null = null;
     const start = () => {
       if (timer !== null) return;
-      timer = window.setInterval(() => void pollOnce(), 5000);
+      timer = window.setInterval(() => void pollOnce(), 20_000);
     };
     const stop = () => {
       if (timer !== null) {

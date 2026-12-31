@@ -31,7 +31,8 @@ import {
   ensureLanCertificate,
   getAllowedLanOrigins,
   getLanIps,
-  isLanAdminRoute
+  isLanAdminRoute,
+  isProxiedRemoteRequest
 } from './lan.js';
 import { cleanupStaleLlamaServer } from './lifecycle.js';
 import { McpManager } from './mcp.js';
@@ -55,7 +56,7 @@ import {
   OmniUnreachableError,
   checkOmniBackendStatus
 } from './omni-bridge.js';
-import { isAllowedOrigin } from './origin.js';
+import { isAllowedOrigin, parseAllowedOriginsEnv } from './origin.js';
 import { resolveSafePhotoPath } from './photos.js';
 import {
   applyReflectionSelections,
@@ -112,15 +113,27 @@ const app = express();
 
 function isLanRequest(req: http.IncomingMessage): boolean {
   const localPort = req.socket.localPort;
-  return activeLanPort !== null && localPort === activeLanPort;
+  const onLanPort = activeLanPort !== null && localPort === activeLanPort;
+  return onLanPort || isProxiedRemoteRequest(req);
+}
+
+const ENV_ALLOWED_ORIGINS = parseAllowedOriginsEnv(process.env.MARIMO_ALLOWED_ORIGINS);
+
+function getExtraAllowedOrigins(): Set<string> {
+  const merged = new Set<string>(ENV_ALLOWED_ORIGINS);
+  if (activeLanPort !== null) {
+    for (const origin of getAllowedLanOrigins(activeLanPort)) {
+      merged.add(origin);
+    }
+  }
+  return merged;
 }
 
 const LAN_PUBLIC_PATHS = new Set(['/api/health', '/api/lan/pair/verify', '/api/lan/session']);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  const extraOrigins =
-    activeLanPort !== null ? getAllowedLanOrigins(activeLanPort) : new Set<string>();
+  const extraOrigins = getExtraAllowedOrigins();
   if (origin && !isAllowedOrigin(origin, extraOrigins)) {
     res.status(403).json({ error: 'Origin not allowed.' });
     return;
@@ -131,8 +144,7 @@ app.use((req, res, next) => {
 app.use(
   cors({
     origin: (origin, callback) => {
-      const extraOrigins =
-        activeLanPort !== null ? getAllowedLanOrigins(activeLanPort) : new Set<string>();
+      const extraOrigins = getExtraAllowedOrigins();
       callback(null, !origin || isAllowedOrigin(origin, extraOrigins));
     },
     credentials: true,
@@ -184,23 +196,47 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
+let modelPackCache: {
+  dir: string;
+  checkedAt: number;
+  summary: {
+    complete: boolean;
+    presentFiles: number;
+    totalFiles: number;
+    bytesPresent: number;
+    bytesTotal: number;
+  };
+} | null = null;
+
+async function getCachedModelPackSummary(modelDir: string) {
+  const now = Date.now();
+  const dlActive = runtimeManager.getStatus().download.active;
+  if (!dlActive && modelPackCache && modelPackCache.dir === modelDir && now - modelPackCache.checkedAt < 30_000) {
+    return modelPackCache.summary;
+  }
+  const pack = await checkModelPack(modelDir);
+  const summary = {
+    complete: pack.complete,
+    presentFiles: pack.presentFiles,
+    totalFiles: pack.totalFiles,
+    bytesPresent: pack.bytesPresent,
+    bytesTotal: pack.bytesTotal
+  };
+  modelPackCache = { dir: modelDir, checkedAt: now, summary };
+  return summary;
+}
+
 app.get('/api/omni/status', async (_req, res) => {
   const settings = await loadSettings();
   const backend = await checkOmniBackendStatus(settings, {
     managedEngineUrl: runtimeManager.getManagedUrl(),
     activeSession: omniBridge.getActiveSessionInfo()
   });
-  const modelPack = await checkModelPack(settings.omniModelDir || DEFAULT_OMNI_MODEL_DIR);
+  const modelPack = await getCachedModelPackSummary(settings.omniModelDir || DEFAULT_OMNI_MODEL_DIR);
   res.json({
     ...backend,
     runtime: runtimeManager.getStatus(),
-    modelPack: {
-      complete: modelPack.complete,
-      presentFiles: modelPack.presentFiles,
-      totalFiles: modelPack.totalFiles,
-      bytesPresent: modelPack.bytesPresent,
-      bytesTotal: modelPack.bytesTotal
-    }
+    modelPack
   });
 });
 
@@ -261,6 +297,7 @@ app.post('/api/runtime/models/download', async (req, res) => {
     if (modelDir !== settings.omniModelDir) {
       await saveSettings({ omniModelDir: modelDir });
     }
+    modelPackCache = null;
     void runtimeManager.startModelDownload(modelDir, provider);
     res.json({ ok: true, status: runtimeManager.getStatus() });
   } catch (err) {
@@ -921,7 +958,17 @@ async function main(): Promise<void> {
   void mcpManager.sync(mcpConfig);
 
   const server = http.createServer(app);
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', async (req, socket, head) => {
+    if (isProxiedRemoteRequest(req)) {
+      const device = await lanAuth.verifyRequestToken(req);
+      if (!device) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      omniBridge.handleUpgrade(req, socket, head, 'lan');
+      return;
+    }
     omniBridge.handleUpgrade(req, socket, head, 'local');
   });
 

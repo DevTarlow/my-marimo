@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isAllowedOrigin } from './origin.js';
+import { isAllowedOrigin, parseAllowedOriginsEnv } from './origin.js';
 
 describe('CORS origin allowlist', () => {
   it('allows localhost and loopback origins by default', () => {
@@ -23,5 +23,13 @@ describe('CORS origin allowlist', () => {
     assert.equal(isAllowedOrigin('http://10.0.0.150:9530', allowed), false);
     assert.equal(isAllowedOrigin('https://10.0.0.151:9530', allowed), false);
     assert.equal(isAllowedOrigin('https://10.0.0.150:9530'), false);
+  });
+
+  it('parses MARIMO_ALLOWED_ORIGINS safely for BYO remote tunnels', () => {
+    const parsed = parseAllowedOriginsEnv('https://marimo.tailnet.ts.net/, https://marimo.example.com:8443/path, not-a-url, ftp://bad');
+    assert.equal(parsed.has('https://marimo.tailnet.ts.net'), true);
+    assert.equal(parsed.has('https://marimo.example.com:8443'), true);
+    assert.equal(parsed.size, 2);
+    assert.equal(isAllowedOrigin('https://marimo.tailnet.ts.net', parsed), true);
   });
 });

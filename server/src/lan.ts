@@ -121,6 +121,17 @@ export function parseCookieValue(cookieHeader: string | undefined, name: string)
   return null;
 }
 
+export function isProxiedRemoteRequest(req: IncomingMessage): boolean {
+  const h = req.headers;
+  return Boolean(
+    h['x-forwarded-for'] ||
+      h['cf-connecting-ip'] ||
+      h['tailscale-user-login'] ||
+      h['x-real-ip'] ||
+      h.forwarded
+  );
+}
+
 export function extractTokenFromRequest(req: IncomingMessage): string | null {
   const auth = req.headers.authorization;
   if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
@@ -188,9 +199,13 @@ export async function ensureLanCertificate(): Promise<{ cert: Buffer; key: Buffe
 export class LanAuthManager {
   private activePin: { pin: string; expiresAtMs: number } | null = null;
   private devicesPath: string;
+  private devicesCache: PairedDeviceRecord[] | null = null;
+  private lastSeenFlushMs = 0;
+  private readonly lastSeenThrottleMs: number;
 
-  constructor(devicesPath = LAN_DEVICES_PATH) {
+  constructor(devicesPath = LAN_DEVICES_PATH, lastSeenThrottleMs = 60_000) {
     this.devicesPath = devicesPath;
+    this.lastSeenThrottleMs = lastSeenThrottleMs;
   }
 
   startPairing(ttlMs = 5 * 60_000): ActivePairingPin {
@@ -213,18 +228,24 @@ export class LanAuthManager {
   }
 
   async loadDevices(): Promise<PairedDeviceRecord[]> {
+    if (this.devicesCache !== null) {
+      return this.devicesCache;
+    }
     try {
       const raw = await fs.readFile(this.devicesPath, 'utf8');
       const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? (parsed as PairedDeviceRecord[]) : [];
+      this.devicesCache = Array.isArray(parsed) ? (parsed as PairedDeviceRecord[]) : [];
     } catch {
-      return [];
+      this.devicesCache = [];
     }
+    return this.devicesCache;
   }
 
   private async saveDevices(devices: PairedDeviceRecord[]): Promise<void> {
+    this.devicesCache = devices;
+    this.lastSeenFlushMs = Date.now();
     await fs.mkdir(path.dirname(this.devicesPath), { recursive: true });
-    const tmp = `${this.devicesPath}.tmp`;
+    const tmp = `${this.devicesPath}.${crypto.randomUUID()}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify(devices, null, 2)}\n`, 'utf8');
     await fs.rename(tmp, this.devicesPath);
   }
@@ -282,7 +303,9 @@ export class LanAuthManager {
     const match = devices.find((d) => safeEqual(d.tokenHash, incomingHash));
     if (!match) return null;
     match.lastSeenAt = new Date().toISOString();
-    await this.saveDevices(devices).catch(() => {});
+    if (Date.now() - this.lastSeenFlushMs >= this.lastSeenThrottleMs) {
+      await this.saveDevices(devices).catch(() => {});
+    }
     return { id: match.id, name: match.name, createdAt: match.createdAt, lastSeenAt: match.lastSeenAt };
   }
 
