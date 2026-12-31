@@ -82,4 +82,11 @@ describe('photos helper', () => {
     const resolved = photos.resolveSafePhotoPath('2026-12-29_091011.jpg');
     assert.equal(resolved, path.join(tmpDir, 'photos', '2026-12-29_091011.jpg'));
   });
+
+  it('lists saved photos newest-first with safe URLs', async () => {
+    const listed = await photos.listSavedPhotos(10);
+    assert.ok(listed.length >= 2);
+    assert.match(listed[0]!.url, /^\/api\/photos\//);
+    assert.ok(listed[0]!.filename.localeCompare(listed[1]!.filename) >= 0);
+  });
 });

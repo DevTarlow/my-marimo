@@ -197,6 +197,14 @@ export interface MemoryFileEntry {
   kind: 'core' | 'note';
 }
 
+export interface SavedPhotoItem {
+  filename: string;
+  file: string;
+  url: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
 export interface ScheduledReminder {
   id: string;
   rawLine: string;
@@ -400,6 +408,7 @@ export const snoozeReminder = (key: string, minutes = 15) =>
     }
   );
 export const getAssistantStats = () => requestJson<AssistantStats>('/api/assistant/stats');
+export const listPhotos = () => requestJson<{ photos: SavedPhotoItem[] }>('/api/photos');
 
 export const sendTextChat = (payload: {
   chatId?: string;

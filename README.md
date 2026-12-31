@@ -111,7 +111,8 @@ All tools and skills are gated behind **`omniFcEnabled`** (off by default under 
 | `MARIMO_DATA_DIR` | `data/` at repo root | Directory for memory, chats, models, certs, and config. |
 | `MARIMO_LLAMA_OMNI_BIN` | auto-detected | Override path to `llama-omni-server`. |
 | `MARIMO_REFLECTION_TIMEOUT_MS` | `30000` | Timeout for `turn_based` reflection extraction. |
-| `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev. |
+| `MARIMO_ALLOWED_ORIGINS` | empty | Optional comma-separated extra `https://...` origins (e.g., Tailscale Serve or Cloudflare Access hostnames). Proxied loopback requests carrying `X-Forwarded-For` / `CF-Connecting-IP` / `Tailscale-User-Login` require a paired device token and enforce non-admin guards. |
+| `VITE_API_URL` | `window.location.origin` | Optional API base override during Vite dev (Vite proxies `/api` and `/ws/omni` to `:3456` automatically). |
 | `data/settings.json` | generated defaults | Runtime mode (`managed` / `external-engine` / `external-gateway`), URLs, API key (masked in responses), model dir, `omniFcEnabled`, `omniVisionEnabled`, `omniUseTts`, `omniOutputVolume`, `omniConnectSound`, `omniVoiceFile`, `omniLanguage` (`en` / `zh` / `auto`, default `en`), `omniMoeCpuLayers`, `omniContextSize`, `managedEnginePort`, theme (`light` / `dark-moss`), reflection & reminder settings, LAN HTTPS toggle/port. |
 | `data/mcp.json` | `{"servers":[]}` | MCP servers, enabled tools, and confirmation overrides. |
 
@@ -125,7 +126,7 @@ Everything Marimo knows lives in `data/` (gitignored except `data/mcp.example.js
 - `REMINDERS.md`: Markdown checklist (`@YYYY-MM-DD HH:MM` triggers banners, notifications, and chime when not in a live call).
 - `reminder-state.json`: tracks already-notified reminders.
 - `notes/YYYY-MM-DD.md`: daily notes and reflection wrap-ups.
-- `photos/*.jpg|png`: camera/screen snapshots saved by `take_photo` during live video calls (served via `/api/photos/:filename`).
+- `photos/*.jpg|png`: camera/screen snapshots saved by `take_photo` during live video calls (listed via `/api/photos`, served via `/api/photos/:filename`, and browsable in **Memory → Photos**).
 - `chats/*.json`: persistent conversation threads (tagged `voice`, `omni`, or `text`).
 - `models/MiniCPM-o-5_5/`: 10-file GGUF model pack (root model + `vision/`, `audio/`, `tts/`, `token2wav-gguf/`).
 - `bin/llama-omni-server`: optional locally built/installed omni engine binary.
@@ -173,7 +174,7 @@ There is no lint script yet.
 - Live voice/video calls stream **1-second (16,000-sample) audio units** paired with on-demand video frames and a **200 ms playback jitter buffer** (matching `llama.cpp-omni`'s TDM cadence), and use a compact voice prompt (~400 tokens) so channel startup stays fast.
 - Custom `.wav` reference voices require **External Engine** (`:19095`) or **Managed Local** mode; external Python gateways (`:8066`) strip reference voice keys and always use the built-in voice. The reply language defaults to English (`omniLanguage: "en"`).
 - `llama-omni-server` supports **one active full-duplex session** at a time. Opening a second tab or device shows a busy prompt with **Take over here** (or **Release lock** on the host).
-- Function calling (`omniFcEnabled`) is **off by default** in live voice sessions because local consumer hardware (e.g., 12 GB VRAM / 32 GB Mac) can stutter under continuous audio + FC compute; use a hosted API or high-VRAM server if enabling it.
+- Function calling (`omniFcEnabled`) is **off by default** in live voice sessions because local consumer hardware (e.g., 12 GB VRAM / 32 GB Mac) can stutter under continuous audio + FC compute; use a hosted API or high-VRAM server if enabling it. Live `fc_duplex` sessions cap tool results at 3,000 chars, omit `take_photo` during audio-only calls, omit `load_skill` when no skills are installed, and auto-deny unconfirmed tool prompts after 60 seconds.
 - Typed text messages and **Reflect & Save** run via `turn_based` WebSocket mode (TTS off). If a live call holds the single-session lock or the model is offline, **Reflect & Save** falls back to a compact deterministic transcript summary.
 - Local `MiniCPM-o 5.5` requires ~23.3 GB disk and substantial RAM/VRAM; lightweight CPU-only machines should connect to a remote gateway or API instead.
 - Web app includes a PWA manifest but no offline service worker.

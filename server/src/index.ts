@@ -57,7 +57,7 @@ import {
   checkOmniBackendStatus
 } from './omni-bridge.js';
 import { isAllowedOrigin, parseAllowedOriginsEnv } from './origin.js';
-import { resolveSafePhotoPath } from './photos.js';
+import { listSavedPhotos, resolveSafePhotoPath } from './photos.js';
 import {
   applyReflectionSelections,
   generateReflection,
@@ -618,6 +618,15 @@ app.post('/api/reminders/snooze', async (req, res) => {
   try {
     const result = await snoozeReminder(key, typeof minutes === 'number' ? minutes : 15);
     res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/photos', async (_req, res) => {
+  try {
+    const photos = await listSavedPhotos(60);
+    res.json({ photos });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }

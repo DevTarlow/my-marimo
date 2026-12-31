@@ -55,6 +55,46 @@ export function resolveSafePhotoPath(filename: string): string {
   return path.join(PHOTOS_DIR, trimmed);
 }
 
+export interface SavedPhotoListItem {
+  filename: string;
+  file: string;
+  url: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export async function listSavedPhotos(limit = 40): Promise<SavedPhotoListItem[]> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(PHOTOS_DIR);
+  } catch {
+    return [];
+  }
+
+  const safeNames = entries
+    .filter((name) => SAFE_PHOTO_FILENAME_RE.test(name))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, Math.max(1, Math.min(200, limit)));
+
+  const items: SavedPhotoListItem[] = [];
+  for (const filename of safeNames) {
+    try {
+      const stat = await fs.stat(path.join(PHOTOS_DIR, filename));
+      if (!stat.isFile()) continue;
+      items.push({
+        filename,
+        file: `photos/${filename}`,
+        url: `/api/photos/${encodeURIComponent(filename)}`,
+        sizeBytes: stat.size,
+        modifiedAt: stat.mtime.toISOString()
+      });
+    } catch {
+      // ignore missing/unreadable entries
+    }
+  }
+  return items;
+}
+
 export interface SavePhotoOptions {
   label?: string;
   note?: string;

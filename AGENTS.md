@@ -71,10 +71,10 @@ sections and voice; leave untouched prose alone.
 ## Layout
 
 - `server/src/index.ts`: Express 5 app, REST routes, static SPA serving (`web/dist`), HTTP loopback + optional LAN HTTPS server startup, `/ws/omni` upgrade routing, and LAN auth/admin guards.
-- `server/src/omni-bridge.ts`: Native MIT Node/TS WebSocket bridge replacing Python `gateway.py` + `worker.py`; single-session lock with takeover, `SOUL`/`MEMORY`/`VOICE`/due-reminders injection, `fc_duplex` legacy-key stripping, gated tool confirmation relay, tool-result broadcasting (`marimo.tool_result`), transcript persistence (including `toolCalls`), and `turn_based` text runner.
+- `server/src/omni-bridge.ts`: Native MIT Node/TS WebSocket bridge replacing Python `gateway.py` + `worker.py`; single-session lock with takeover, `SOUL`/`MEMORY`/`VOICE`/due-reminders injection, `fc_duplex` legacy-key stripping, conditional `take_photo`/`load_skill` pruning, 3,000-char live tool-result capping, gated tool confirmation relay with 60s auto-deny timeout, tool-result broadcasting (`marimo.tool_result`), transcript persistence (including `toolCalls`), and `turn_based` text runner.
 - `server/src/runtime.ts`: Managed `llama-omni-server` lifecycle, 10-file `openbmb/MiniCPM-o-5_5-gguf` manifest, sequential atomic resumable `.part` downloads, hardware probe & `-ncmoe` auto-tuning, binary discovery, and automatic `/v1/stream/omni_init` handshake.
-- `server/src/lan.ts`: Self-signed TLS certificate generation (`openssl`) into `data/certs/`, 6-digit single-use pairing PIN, SHA-256-hashed device token storage in `data/lan-devices.json`, and cookie/bearer verification.
-- `server/src/origin.ts`: CORS origin allowlist for loopback and explicitly configured LAN HTTPS origins.
+- `server/src/lan.ts`: Self-signed TLS certificate generation (`openssl`) into `data/certs/`, 6-digit single-use pairing PIN, cached SHA-256-hashed device token storage in `data/lan-devices.json` (throttled `lastSeenAt` writes), reverse-proxy header detection for BYO Tailscale/Cloudflare Access auth, and cookie/bearer verification.
+- `server/src/origin.ts`: CORS origin allowlist for loopback, explicitly configured LAN HTTPS origins, and optional `MARIMO_ALLOWED_ORIGINS`.
 - `server/src/lifecycle.ts`: PID file helpers and stale `llama-omni-server` orphan cleanup.
 - `server/src/reflection.ts`: Conversation reflection via `turn_based` WS runner with deterministic transcript-summary fallback when busy or offline.
 - `server/src/chats.ts`: Persistent conversation threads (`data/chats/*.json`) with `mode` (`voice`/`omni`/`text`) and ranked search.
@@ -93,7 +93,7 @@ sections and voice; leave untouched prose alone.
 - `web/src/components/SessionsDrawer.tsx`: Native `<dialog>` scroll-snap swipe drawer for saved conversation sessions.
 - `web/src/components/SettingsModal.tsx`: Backend/Runtime & 10-file downloader, Audio/Video & gated FC toggle, Phone/LAN pairing (QR code, copy URL, countdown, certificate steps), Memory/Alerts, MCP, Appearance.
 - `web/src/components/OnboardingModal.tsx`: 3-step first-run wizard (hardware check, backend choice with live connection test, quick intro; 1-screen welcome when already connected).
-- `web/src/components/MemoryDrawer.tsx`: Plain Markdown editor for `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, and daily notes.
+- `web/src/components/MemoryDrawer.tsx`: Plain Markdown editor for `SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, daily notes, and a saved Photos gallery tab.
 - `web/src/lib/omniAudio.ts`: Clean Web Audio 1-second (16,000-sample) 16 kHz Float32 PCM capture (AEC on, NS/AGC off) and 200 ms jitter-buffered gapless output playback resampled to `AudioContext.sampleRate` (never flushes queued speech on `listen`).
 - `web/src/lib/omniVideo.ts`: On-demand camera (front/rear, first-frame wait, front mirror) and screen-share JPEG frame capture synced to each 1-second audio unit, plus higher-res `captureSnapshot()` for `take_photo`.
 - `web/src/lib/omniClient.ts`: Typed WebSocket client for `/ws/omni`.

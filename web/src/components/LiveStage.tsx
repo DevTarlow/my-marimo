@@ -106,6 +106,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [statusError, setStatusError] = useState('');
+  const [reconnectNotice, setReconnectNotice] = useState('');
   const [busyConflict, setBusyConflict] = useState(false);
   const [toolConfirm, setToolConfirm] = useState<ToolConfirmRequest | null>(null);
   const [savedPhotoToast, setSavedPhotoToast] = useState<PhotoSavedEvent | null>(null);
@@ -253,6 +254,39 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     playerRef.current?.setVolume((settings.omniOutputVolume ?? 100) / 100);
   }, [settings.omniOutputVolume]);
 
+  // Desktop keyboard shortcuts: M to mute/unmute during a call, / to open typed chat, Esc to close typed sheet.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditing = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (e.key === 'Escape' && composerOpen && !isEditing) {
+        setComposerOpen(false);
+        return;
+      }
+      if (isEditing) return;
+      if ((e.key === 'm' || e.key === 'M') && liveState === 'active') {
+        e.preventDefault();
+        setMuted((prev) => {
+          const next = !prev;
+          micRef.current?.setMuted(next);
+          return next;
+        });
+      } else if (e.key === '/' && !composerOpen && !historyOpen && !helpOpen) {
+        e.preventDefault();
+        setComposerOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [composerOpen, helpOpen, historyOpen, liveState]);
+
   const stopVideoOnly = () => {
     videoRef.current?.stop();
     videoRef.current = null;
@@ -280,6 +314,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     reason = 'client_closed',
     options: { keepVideo?: boolean; keepMute?: boolean } = {}
   ) => {
+    setReconnectNotice('');
     clientRef.current?.close(reason);
     clientRef.current = null;
     stopAllMedia({ keepVideo: options.keepVideo });
@@ -333,6 +368,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
     options: { takeover?: boolean; forceVision?: VisionSource; reuseExistingVideo?: boolean } = {}
   ) => {
     setStatusError('');
+    setReconnectNotice('');
     setBusyConflict(false);
     setLiveState('connecting');
     clearCaptionHoldTimer();
@@ -531,11 +567,19 @@ export const LiveStage: React.FC<LiveStageProps> = ({
         setLiveState('idle');
         setMuted(false);
       },
-      onClosed: (_reason, chatId) => {
+      onClosed: (reason, chatId) => {
         stopAllMedia();
         setLiveState('idle');
         setMuted(false);
         if (chatId) setActiveChatId(chatId);
+        if (
+          reason === 'backend_disconnected' ||
+          reason === 'socket_closed' ||
+          reason === 'backend_unreachable' ||
+          reason === 'backend_init_timeout'
+        ) {
+          setReconnectNotice('Live connection dropped.');
+        }
         void refreshSessions();
         onRefreshStatus();
       }
@@ -1037,6 +1081,28 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           </div>
         )}
 
+        {reconnectNotice && liveState === 'idle' && !busyConflict && (
+          <div className="inline-alert" role="status">
+            <span>{reconnectNotice}</span>
+            <div className="inline-row">
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={() => void startCall()}
+              >
+                Reconnect
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setReconnectNotice('')}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {statusError && (
           <div className="inline-alert is-error" role="alert">
             <span>{statusError}</span>
@@ -1311,7 +1377,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
               <li><strong>Natural conversation:</strong> Speak anytime while Marimo is listening or wrapping up a reply.</li>
               <li><strong>Vision:</strong> Turn on your front or rear camera, or share your screen so Marimo can see what you are looking at.</li>
               <li><strong>Phone access:</strong> Enable <strong>Settings → Phone Access</strong> on your computer to open My Marimo over Wi-Fi on your phone.</li>
-              <li><strong>Memory:</strong> Edit your personality, pinned facts, voice style, and reminders anytime in the Memory drawer.</li>
+              <li><strong>Memory:</strong> Edit your personality, pinned facts, voice style, reminders, and saved photos anytime in the Memory drawer.</li>
+              <li><strong>Shortcuts:</strong> Press <kbd>M</kbd> to mute/unmute during a live call, <kbd>/</kbd> to open typed chat, and <kbd>Esc</kbd> to close it.</li>
               <li><strong>One live call at a time:</strong> Local engines support one active voice session at a time. Use <em>Take over here</em> if you switch devices.</li>
             </ul>
             <button type="button" className="btn-secondary" onClick={onRefreshStatus}>

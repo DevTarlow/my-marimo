@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarPlus, Check, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { CalendarPlus, Check, Image as ImageIcon, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import {
   clearCompletedReminders,
   getMemoryFile,
   getMemoryFiles as getMemoryList,
+  listPhotos,
   restoreDefaultSoul,
   saveMemoryFile,
-  type MemoryFileEntry
+  type MemoryFileEntry,
+  type SavedPhotoItem
 } from '../lib/api';
 
 interface MemoryDrawerProps {
@@ -60,6 +62,9 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [restoredNotice, setRestoredNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photosTab, setPhotosTab] = useState(false);
+  const [photos, setPhotos] = useState<SavedPhotoItem[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
 
   const isDirty = content !== loadedContent;
   const hasCompletedReminders =
@@ -115,6 +120,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
       setRestoredNotice(false);
       setConfirmRestoreSoul(false);
       setDiskChanged(false);
+      setPhotosTab(false);
       setActivePath(initialPath);
       loadListAndFile(initialPath, false);
     }
@@ -129,6 +135,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   if (!open) return null;
 
   const handleSelect = async (filePath: string) => {
+    setPhotosTab(false);
     setLoading(true);
     setError(null);
     setSavedNotice(false);
@@ -147,6 +154,20 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenPhotos = async () => {
+    setPhotosTab(true);
+    setLoadingPhotos(true);
+    setError(null);
+    try {
+      const res = await listPhotos();
+      setPhotos(res.photos);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingPhotos(false);
     }
   };
 
@@ -242,7 +263,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               <button
                 key={f.path}
                 type="button"
-                className={`pill-btn ${activePath === f.path ? 'active' : ''}`}
+                className={`pill-btn ${!photosTab && activePath === f.path ? 'active' : ''}`}
                 onClick={() => handleSelect(f.path)}
               >
                 {friendlyMemoryLabel(f)}
@@ -257,10 +278,47 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               <CalendarPlus size={12} aria-hidden="true" />
               Today
             </button>
+            <button
+              type="button"
+              className={`pill-btn ${photosTab ? 'active' : ''}`}
+              onClick={() => void handleOpenPhotos()}
+              title="Browse saved snapshots from data/photos/"
+            >
+              <ImageIcon size={12} aria-hidden="true" />
+              Photos
+            </button>
           </div>
 
           {error && <div className="inline-error" role="alert">{error}</div>}
-          {diskChanged && (
+          {photosTab ? (
+            <div className="field-group" style={{ flex: 1, overflowY: 'auto' }}>
+              {loadingPhotos ? (
+                <p className="muted-note">Loading snapshots…</p>
+              ) : photos.length === 0 ? (
+                <p className="muted-note">
+                  No snapshots saved yet. Ask Marimo to take a photo while camera or screen share is active.
+                </p>
+              ) : (
+                <div className="photo-gallery-grid">
+                  {photos.map((p) => (
+                    <a
+                      key={p.filename}
+                      href={p.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="photo-gallery-card"
+                      title={p.filename}
+                    >
+                      <img src={p.url} alt={p.filename} loading="lazy" />
+                      <span>{p.filename.replace(/\.(jpg|jpeg|png)$/i, '')}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {diskChanged && (
             <div className="inline-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span>Updated by My Marimo on disk while you had unsaved edits.</span>
               <button
@@ -351,6 +409,8 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               {savedNotice ? 'Saved' : saving ? 'Saving...' : 'Save'}
             </button>
           </div>
+            </>
+          )}
         </div>
       </div>
     </ModalDialog>
