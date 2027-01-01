@@ -12,7 +12,7 @@ My Marimo is a **single-user personal utility omni assistant**, not a full agent
 - Typed text chat (`POST /api/chat/text`) as a quiet single-turn fallback — do not grow it into a project/file workspace.
 - Opt-in `omniFcEnabled` tooling (the 11 built-in tools + stdio/HTTP MCP behind confirmation cards), frozen against new harness loops, retries, or orchestration layers.
 - Read-only Markdown `SKILL.md` playbooks via `load_skill` (no script execution, auto-installers, UI builders, or skill marketplace).
-- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing and BYO private tunneling (Tailscale Serve or Cloudflare Access, documented in `docs/remote-access.md`) layered on single-user device auth — never a hosted relay, multi-user accounts, or unauthenticated loopback exposure.
+- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing; planned remote access is BYO private tunneling (Tailscale or Cloudflare Access) layered on single-user device auth — never a hosted relay, multi-user accounts, or unauthenticated loopback exposure.
 
 **Out of scope (do not build here):**
 - Local codebase/project Spaces, file editing, diffs, undo checkpoints, or shell execution (**Moss Agent**).
@@ -102,7 +102,6 @@ sections and voice; leave untouched prose alone.
 - `web/src/lib/alerts.ts`: Browser notification and Web Audio chime helpers.
 - `web/src/index.css`: Original Light Moss & Dark Moss adaptive pond stylesheet with `100dvh` safe-area mobile support and `prefers-reduced-motion`.
 - `scripts/setup-llama-omni.mjs`: Cross-platform `npm run fetch:omni` builder/detector for `tc-mb/llama.cpp-omni`.
-- `docs/remote-access.md`: Bring-your-own Tailscale Serve and Cloudflare Tunnel + Access setup guide.
 - `.github/workflows/ci.yml`: GitHub Actions CI running syntax check, `typecheck`, `test`, and `build` on Node 22.
 - `skills.example/`: Tracked starter `SKILL.md` templates.
 - `data/`: Local runtime state (gitignored except `mcp.example.json`).
