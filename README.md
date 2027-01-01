@@ -6,7 +6,7 @@
 
 > **Note:** This project is under active development and evolving rapidly. Building in public — expect lots of bugs right now while I build things out.
 
-A calm, local-first **personal utility omni assistant** built specifically for **OpenBMB `MiniCPM-o 5.5`** — a voice-first front end for daily planning, notes, reminders, photos, and opt-in external integrations (MCP) that can **listen, see, and speak in real time** (with natural interruption, camera/screen vision, and live captions) while keeping all memory in plain Markdown files you own. Runs from a single URL across desktop browsers, installed PWAs, and phones on your local network.
+My Marimo is a useful, calm, local-first omni assistant built for **OpenBMB `MiniCPM-o 5.5`** — it can listen, see, and speak in real time, remember things for you in plain Markdown, help with everyday questions, take notes and reminders, and stay moldable for power users who want to plug in MCP. Runs from a single URL across desktop browsers, installed PWAs, and phones on your local network.
 
 - **Zero Python required:** Native Node/TS Express 5 + `ws` bridge replaces external Python gateway/worker scripts.
 - **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/VOICE.md`, `data/REMINDERS.md`, `data/notes/YYYY-MM-DD.md`, and persistent `data/chats/*.json`.
