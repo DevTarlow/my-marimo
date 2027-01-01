@@ -196,8 +196,10 @@ export async function ensureLanCertificate(): Promise<{ cert: Buffer; key: Buffe
   return { cert, key, certPath: LAN_CERT_PATH };
 }
 
+const MAX_PIN_ATTEMPTS = 5;
+
 export class LanAuthManager {
-  private activePin: { pin: string; expiresAtMs: number } | null = null;
+  private activePin: { pin: string; expiresAtMs: number; attempts: number } | null = null;
   private devicesPath: string;
   private devicesCache: PairedDeviceRecord[] | null = null;
   private lastSeenFlushMs = 0;
@@ -211,7 +213,7 @@ export class LanAuthManager {
   startPairing(ttlMs = 5 * 60_000): ActivePairingPin {
     const pin = String(crypto.randomInt(100000, 1000000));
     const expiresAtMs = Date.now() + ttlMs;
-    this.activePin = { pin, expiresAtMs };
+    this.activePin = { pin, expiresAtMs, attempts: 0 };
     return { pin, expiresAt: new Date(expiresAtMs).toISOString() };
   }
 
@@ -271,6 +273,11 @@ export class LanAuthManager {
     }
     const cleaned = pin.replace(/\D/g, '').trim();
     if (!safeEqual(cleaned, active.pin)) {
+      active.attempts += 1;
+      if (active.attempts >= MAX_PIN_ATTEMPTS) {
+        this.activePin = null;
+        return { ok: false, error: 'Too many incorrect attempts. Start pairing again on the host machine.' };
+      }
       return { ok: false, error: 'Incorrect pairing PIN.' };
     }
 
