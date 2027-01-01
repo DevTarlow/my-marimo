@@ -12,7 +12,7 @@ My Marimo is a useful, calm, local-first omni assistant built for **OpenBMB `Min
 - **Plain Markdown memory:** `data/SOUL.md`, `data/MEMORY.md`, `data/VOICE.md`, `data/REMINDERS.md`, `data/notes/YYYY-MM-DD.md`, and persistent `data/chats/*.json`.
 - **Original adaptive pond UI:** Light Moss and Dark Moss themes centered around the living Marimo moss-ball presence across wide desktop, narrow corner windows, and mobile portrait.
 - **Opt-in phone / LAN access:** Self-signed HTTPS listener with single-use 6-digit PIN pairing and revocable device tokens. Loopback (`127.0.0.1:3456`) remains the default.
-- **Voice & language controls:** Reply language selector (`English` default, `Chinese`, or `Auto-match`), TTS toggle, output volume slider, and optional custom `.wav` reference voice upload in **Settings → Audio & Video**.
+- **Voice & language controls:** Reply language selector (`English` default, `Chinese`, or `Auto-match`), TTS toggle, output volume slider, and optional custom `.wav` reference voice upload in **Settings → Voice & Camera**.
 - **Gated live tool calling + MCP:** Function calling (`fc_mode`) stays off by default for smooth real-time speech on consumer GPUs, and can be toggled on for high-VRAM setups or API backends (with `Allow` / `Always allow` / `Deny` confirmation cards).
 
 ## Requirements
@@ -52,7 +52,7 @@ Open `http://127.0.0.1:3456`. You can install it as a standalone PWA window in C
 On first load, the 3-step setup wizard checks your hardware and lets you pick:
 
 1. **External `llama-omni-server` (primary):** Point directly at `http://127.0.0.1:19095` — My Marimo's Node WebSocket bridge speaks `/backend` natively.
-2. **Managed Local Runtime (primary):** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Backend & Models** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
+2. **Managed Local Runtime (primary):** Build/install `llama-omni-server` (`npm run fetch:omni`), download the 10-file `openbmb/MiniCPM-o-5_5-gguf` pack from HuggingFace or ModelScope under **Settings → Connection** (resumable atomic `.part` downloads), and click **Start**. By default, managed mode binds `127.0.0.1:19096` so it does not collide with an existing `:19095` server.
 3. **Realtime Gateway / API (compatibility):** Point at `ws://127.0.0.1:8066/v1/realtime` (or a hosted `wss://.../v1/realtime` endpoint with optional API key stored server-side).
 
 ### Optional: Build `llama-omni-server`
@@ -69,7 +69,7 @@ Checks existing installs (`MARIMO_LLAMA_OMNI_BIN`, `data/bin/`, `~/llama.cpp-omn
 
 Mobile browsers block microphone and camera access on plain HTTP. To use My Marimo from your phone on the same Wi-Fi network:
 
-1. Open **Settings → Phone / LAN** on the host computer.
+1. Open **Settings → Phone Access** on the host computer.
 2. Enable **LAN HTTPS access** (default port `9530`, so it coexists cleanly with other local demos).
 3. Click **Start pairing** to generate a single-use 6-digit PIN (valid 5 minutes).
 4. Open `https://<host-lan-ip>:9530/` on your phone, accept the local self-signed certificate warning once, and enter the PIN.
@@ -81,7 +81,7 @@ Beyond same-Wi-Fi LAN pairing, bring-your-own private remote access via **Tailsc
 
 ## Built-in Tools & Skills
 
-All tools and skills are gated behind **`omniFcEnabled`** (off by default under **Settings → Audio & Video** so live speech stays smooth on consumer GPUs). When enabled, Marimo exposes 11 built-in local tools (no confirmation prompt) alongside any connected MCP servers:
+All tools and skills are gated behind **`omniFcEnabled`** (off by default under **Settings → Voice & Camera** so live speech stays smooth on consumer GPUs). When enabled, Marimo exposes 11 built-in local tools (no confirmation prompt) alongside any connected MCP servers:
 
 | Tool | What it does |
 |---|---|

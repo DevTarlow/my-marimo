@@ -2,9 +2,9 @@
 /**
  * Cross-platform helper to install or build `llama-omni-server` for My Marimo.
  *
- * Checks existing installations first; on Linux CUDA / macOS Metal it builds
- * `tc-mb/llama.cpp-omni` from source into `data/bin/llama-omni-server` (unless
- * `MARIMO_OMNI_RELEASE_URL` points to a prebuilt archive).
+ * Checks existing installations (including PATH) first; otherwise clones and
+ * builds `tc-mb/llama.cpp-omni` from source into `data/bin/llama-omni-server`
+ * (with CUDA on Linux when `nvcc` is present, or Metal on macOS).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -28,6 +28,29 @@ function hasCommand(cmd) {
   return probe.status === 0;
 }
 
+function isExecutableFile(filePath) {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return false;
+    if (process.platform !== 'win32') {
+      fs.accessSync(filePath, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(name) {
+  const pathVar = process.env.PATH ?? '';
+  for (const dir of pathVar.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, name);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return null;
+}
+
 function findExisting() {
   const candidates = [
     process.env.MARIMO_LLAMA_OMNI_BIN,
@@ -36,7 +59,17 @@ function findExisting() {
     '/usr/local/bin/llama-omni-server',
     '/opt/homebrew/bin/llama-omni-server'
   ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) || null;
+  return candidates.find((p) => isExecutableFile(p)) || findOnPath(EXE_NAME);
+}
+
+function buildToolHint() {
+  if (process.platform === 'darwin') {
+    return 'Install Xcode Command Line Tools (xcode-select --install) and cmake (brew install cmake).';
+  }
+  if (process.platform === 'win32') {
+    return 'Install Git, CMake, and Visual Studio C++ Build Tools (run from a Developer Command Prompt).';
+  }
+  return 'Install git, cmake, build-essential (g++/make), or ninja-build using your package manager.';
 }
 
 function main() {
@@ -50,9 +83,20 @@ function main() {
 
   for (const tool of ['git', 'cmake']) {
     if (!hasCommand(tool)) {
-      console.error(`[fetch:omni] Missing required tool: ${tool}. Install it and re-run.`);
+      console.error(`[fetch:omni] Missing required tool: ${tool}. ${buildToolHint()}`);
       process.exit(1);
     }
+  }
+
+  const compilers = process.platform === 'win32' ? ['cl', 'g++', 'clang++'] : ['c++', 'g++', 'clang++'];
+  if (!compilers.some((cmd) => hasCommand(cmd))) {
+    console.error(`[fetch:omni] Missing a C++ compiler (${compilers.join(', ')}). ${buildToolHint()}`);
+    process.exit(1);
+  }
+
+  if (process.platform !== 'win32' && !hasCommand('make') && !hasCommand('ninja')) {
+    console.error(`[fetch:omni] Missing a build tool (make or ninja). ${buildToolHint()}`);
+    process.exit(1);
   }
 
   fs.mkdirSync(path.dirname(SRC_DIR), { recursive: true });

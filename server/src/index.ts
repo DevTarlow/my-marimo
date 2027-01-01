@@ -74,6 +74,7 @@ import {
   DEFAULT_OMNI_MODEL_DIR,
   LlamaOmniManager,
   OMNI_MODEL_PACK,
+  checkDiskSpaceForDownload,
   checkModelPack,
   runEnvCheck,
   type ModelProviderId
@@ -286,6 +287,11 @@ app.post('/api/runtime/stop', async (_req, res) => {
 
 app.post('/api/runtime/models/download', async (req, res) => {
   try {
+    if (runtimeManager.getStatus().download.active) {
+      res.status(409).json({ error: 'A model download is already running.' });
+      return;
+    }
+
     const settings = await loadSettings();
     const body = (req.body ?? {}) as { provider?: ModelProviderId; modelDir?: string };
     const provider: ModelProviderId = body.provider === 'modelscope' ? 'modelscope' : 'huggingface';
@@ -293,6 +299,16 @@ app.post('/api/runtime/models/download', async (req, res) => {
       typeof body.modelDir === 'string' && body.modelDir.trim()
         ? body.modelDir.trim()
         : settings.omniModelDir || DEFAULT_OMNI_MODEL_DIR;
+
+    const space = await checkDiskSpaceForDownload(modelDir);
+    if (!space.enoughDiskSpace && space.freeBytes !== null) {
+      const freeGb = (space.freeBytes / 1024 ** 3).toFixed(1);
+      const needGb = (space.requiredBytes / 1024 ** 3).toFixed(1);
+      res.status(400).json({
+        error: `Not enough free disk space in ${modelDir} (~${freeGb} GB free, ~${needGb} GB needed including 1 GB headroom).`
+      });
+      return;
+    }
 
     if (modelDir !== settings.omniModelDir) {
       await saveSettings({ omniModelDir: modelDir });
@@ -996,11 +1012,29 @@ async function main(): Promise<void> {
     omniBridge.handleUpgrade(req, socket, head, 'local');
   });
 
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+        console.error(
+          `[my-marimo] Port ${PORT} is already in use on ${HOST}. Stop the existing server or start with PORT=<other-port>.`
+        );
+      } else if (err.code === 'EACCES') {
+        console.error(
+          `[my-marimo] Permission denied binding ${HOST}:${PORT}. Choose a port >= 1024 (for example PORT=3456).`
+        );
+      } else {
+        console.error(`[my-marimo] Failed to start server on ${HOST}:${PORT}: ${err.message}`);
+      }
+      reject(err);
+    };
+    server.once('error', onError);
     server.listen(PORT, HOST, () => {
+      server.removeListener('error', onError);
       console.log(`[my-marimo] Local server ready at http://${HOST}:${PORT}`);
       resolve();
     });
+  }).catch(() => {
+    process.exit(1);
   });
 
   if (settings.lanModeEnabled) {

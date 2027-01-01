@@ -9,6 +9,7 @@ import {
   buildOmniInitPayload,
   buildOmniServerArgs,
   checkModelPack,
+  evaluateDownloadDiskSpace,
   recommendMoeCpuLayers
 } from './runtime.js';
 
@@ -71,5 +72,36 @@ describe('MiniCPM-o 5.5 runtime helpers', () => {
 
     const metalInit = buildOmniInitPayload({ fcMode: true, outputDir: '/tmp/out', visionBackend: 'metal' });
     assert.equal(metalInit.vision_backend, 'metal');
+  });
+
+  it('evaluates free disk space with 1 GiB headroom before downloading', () => {
+    const gb = 1024 ** 3;
+    const tight = evaluateDownloadDiskSpace({
+      complete: false,
+      bytesTotal: 23 * gb,
+      bytesPresent: 0,
+      freeBytes: 20 * gb
+    });
+    assert.equal(tight.enoughDiskSpace, false);
+    assert.equal(tight.remainingBytes, 23 * gb);
+    assert.equal(tight.requiredBytes, 24 * gb);
+
+    const enough = evaluateDownloadDiskSpace({
+      complete: false,
+      bytesTotal: 23 * gb,
+      bytesPresent: 5 * gb,
+      freeBytes: 19 * gb
+    });
+    assert.equal(enough.enoughDiskSpace, true);
+    assert.equal(enough.requiredBytes, 19 * gb);
+
+    const done = evaluateDownloadDiskSpace({
+      complete: true,
+      bytesTotal: 23 * gb,
+      bytesPresent: 23 * gb,
+      freeBytes: 1 * gb
+    });
+    assert.equal(done.enoughDiskSpace, true);
+    assert.equal(done.requiredBytes, 0);
   });
 });

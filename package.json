@@ -3,6 +3,9 @@
   "version": "0.5.2",
   "private": true,
   "description": "My Marimo (MiniCPM-o 5.5 Edition) - calm, local-first omni assistant",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "workspaces": [
     "server",
     "web"

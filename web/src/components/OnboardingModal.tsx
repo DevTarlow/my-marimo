@@ -57,12 +57,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       setEnv(envRes);
       setOmni(omniRes);
       if (envRes) {
-        const rec: RuntimeMode =
-          envRes.omniBinaryFound && envRes.modelPack.complete
-            ? 'managed'
-            : omniRes?.connected
-              ? settings.runtimeMode
-              : 'external-engine';
+        const rec: RuntimeMode = omniRes?.connected ? settings.runtimeMode : 'managed';
         setRecommendedMode(rec);
         if (!omniRes?.connected) setMode(rec);
       }

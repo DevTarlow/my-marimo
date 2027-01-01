@@ -330,6 +330,42 @@ export interface EnvCheckResult {
   modelPack: ModelPackStatus;
 }
 
+export const DISK_SAFETY_MARGIN_BYTES = 1024 ** 3; // 1 GiB headroom
+
+export function evaluateDownloadDiskSpace(input: {
+  complete: boolean;
+  bytesTotal: number;
+  bytesPresent: number;
+  freeBytes: number | null;
+}): { enoughDiskSpace: boolean; remainingBytes: number; requiredBytes: number } {
+  const remainingBytes = Math.max(0, input.bytesTotal - input.bytesPresent);
+  const requiredBytes = remainingBytes > 0 ? remainingBytes + DISK_SAFETY_MARGIN_BYTES : 0;
+  const enoughDiskSpace =
+    input.complete || input.freeBytes === null || input.freeBytes >= requiredBytes;
+  return { enoughDiskSpace, remainingBytes, requiredBytes };
+}
+
+export async function checkDiskSpaceForDownload(modelDir: string): Promise<{
+  enoughDiskSpace: boolean;
+  freeBytes: number | null;
+  remainingBytes: number;
+  requiredBytes: number;
+}> {
+  const [freeBytes, modelPack] = await Promise.all([
+    getFreeBytes(modelDir),
+    checkModelPack(modelDir)
+  ]);
+  return {
+    freeBytes,
+    ...evaluateDownloadDiskSpace({
+      complete: modelPack.complete,
+      bytesTotal: modelPack.bytesTotal,
+      bytesPresent: modelPack.bytesPresent,
+      freeBytes
+    })
+  };
+}
+
 export async function runEnvCheck(modelDir = DEFAULT_OMNI_MODEL_DIR): Promise<EnvCheckResult> {
   let dataDirWritable = false;
   try {
@@ -348,9 +384,12 @@ export async function runEnvCheck(modelDir = DEFAULT_OMNI_MODEL_DIR): Promise<En
     checkModelPack(modelDir)
   ]);
   const omniBinaryPath = detectLlamaOmniBinary();
-  const remainingBytes = Math.max(0, modelPack.bytesTotal - modelPack.bytesPresent);
-  const enoughDiskSpace =
-    modelPack.complete || freeBytes === null || freeBytes >= remainingBytes + 1024 ** 3;
+  const { enoughDiskSpace } = evaluateDownloadDiskSpace({
+    complete: modelPack.complete,
+    bytesTotal: modelPack.bytesTotal,
+    bytesPresent: modelPack.bytesPresent,
+    freeBytes
+  });
 
   return {
     dataDir: DATA_DIR,
