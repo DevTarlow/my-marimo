@@ -102,5 +102,6 @@ sections and voice; leave untouched prose alone.
 - `web/src/lib/alerts.ts`: Browser notification and Web Audio chime helpers.
 - `web/src/index.css`: Original Light Moss & Dark Moss adaptive pond stylesheet with `100dvh` safe-area mobile support and `prefers-reduced-motion`.
 - `scripts/setup-llama-omni.mjs`: Cross-platform `npm run fetch:omni` builder/detector for `tc-mb/llama.cpp-omni`.
+- `.github/workflows/ci.yml`: GitHub Actions CI running syntax check, `typecheck`, `test`, and `build` on Node 22.
 - `skills.example/`: Tracked starter `SKILL.md` templates.
 - `data/`: Local runtime state (gitignored except `mcp.example.json`).

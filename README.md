@@ -159,6 +159,32 @@ My Marimo is intentionally a **single-user, local-first personal utility omni as
 
 ---
 
+## Updating & backing up
+
+Everything personal lives in `data/` (gitignored except `data/mcp.example.json`). Back up `data/` before major changes or move it to a new machine to keep your notes, pinned memory, reminders, chats, photos, voices, skills, and settings.
+
+To update an existing install:
+
+```bash
+git pull
+npm install
+npm run build
+npm start
+```
+
+Restart the app after rebuilding. Your `data/` files are preserved across updates.
+
+## Troubleshooting
+
+- **Node version error on install or build:** Vite 8 requires Node `^20.19.0` or `>=22.12.0`. Check with `node -v` and switch to a supported Node release.
+- **Port `3456` already in use (`EADDRINUSE`):** Another My Marimo server (or app) is already listening on `:3456`. Stop it or launch with `PORT=3457 npm start`. (When using `npm run dev`, the Vite proxy defaults to `:3456`.)
+- **`npm run fetch:omni` says build tools are missing:** Install `git`, `cmake`, a C++ compiler, and `make`/`ninja` (`build-essential` on Ubuntu/Debian, Xcode Command Line Tools + `brew install cmake` on macOS, or Visual Studio C++ Build Tools on Windows), then re-run `npm run fetch:omni`.
+- **Model download stops or refuses to start:** Make sure the target disk has ~24 GB+ free (downloads preflight free space with 1 GB headroom). Partial downloads resume automatically from `.part` files when you retry.
+- **LAN HTTPS fails to enable or phone mic/camera is blocked:** Install `openssl` on the host so My Marimo can generate its local certificate, and always open the `https://<host-lan-ip>:9530/` URL on your phone rather than plain HTTP.
+- **Tested setups:** Primary development and checks run on **Linux `x86_64` with Node 22**. macOS Apple Silicon (Metal) and Windows build/runtime paths are wired in `scripts/setup-llama-omni.mjs` and `server/src/runtime.ts`, but treat them as best-effort until tested on your machine.
+
+---
+
 ## Checks
 
 ```bash
@@ -167,7 +193,7 @@ npm test
 npm run build
 ```
 
-There is no lint script yet.
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks plus `node --check scripts/setup-llama-omni.mjs` on pushes to `main` and pull requests. There is no lint script yet.
 
 ## Known limits
 
