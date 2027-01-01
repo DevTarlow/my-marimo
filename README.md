@@ -75,7 +75,7 @@ Mobile browsers block microphone and camera access on plain HTTP. To use My Mari
 4. Open `https://<host-lan-ip>:9530/` on your phone, accept the local self-signed certificate warning once, and enter the PIN.
 5. Paired devices receive an `HttpOnly; Secure; SameSite=Lax` token cookie (SHA-256 hashed in `data/lan-devices.json`) and can be revoked anytime from Settings. Admin routes (runtime controls, LAN toggle, raw MCP config editing, raw API key updates) remain loopback-only; paired devices can still toggle and refresh existing MCP servers.
 
-Beyond same-Wi-Fi LAN pairing, bring-your-own private remote access via **Tailscale** or **Cloudflare Tunnel / Access** is planned later on top of the single-user device-auth model. My Marimo will not ship a hosted relay, add multi-user accounts, or expose unauthenticated loopback directly to the internet.
+For away-from-home access via bring-your-own **Tailscale Serve** or **Cloudflare Tunnel + Access**, see [docs/remote-access.md](docs/remote-access.md). Both layer on top of the same single-user pairing token and host-only admin guards. My Marimo will not ship a hosted relay, add multi-user accounts, or expose unauthenticated loopback directly to the internet.
 
 ---
 
@@ -148,7 +148,7 @@ My Marimo is intentionally a **single-user, local-first personal utility omni as
 - Plain Markdown daily planning and memory (`SOUL.md`, `MEMORY.md`, `VOICE.md`, `REMINDERS.md`, daily notes, persistent chats) plus lightweight `Reflect & Save` wrap-ups.
 - Quiet single-turn typed text chat as a fallback when you are not in a live call.
 - Opt-in `omniFcEnabled` tool calling (11 built-in tools + external MCP with confirmation cards) and read-only Markdown `SKILL.md` playbooks — kept lightweight with no new harness orchestration layers.
-- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing (and planned BYO Tailscale / Cloudflare Access remote access layered on single-user auth).
+- Single-origin web app + PWA on loopback with opt-in LAN HTTPS pairing and BYO Tailscale Serve / Cloudflare Access remote access layered on single-user auth.
 
 **Out of scope (non-goals):**
 - **Belongs in Moss Agent:** Local codebase/project Spaces, file editing, diffs, undo checkpoints, and shell execution.

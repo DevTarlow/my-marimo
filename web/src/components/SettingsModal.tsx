@@ -688,99 +688,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
 
                 {lan?.enabled && (
-                  <>
-                    <div className="status-box lan-qr-box">
-                      {pairingQrSvg && (
-                        <div className="qr-frame" aria-label={`QR code for ${primaryLanUrl}`}>
-                          <svg
-                            viewBox={pairingQrSvg.viewBox}
-                            width="116"
-                            height="116"
-                            shapeRendering="crispEdges"
-                            role="img"
-                            aria-label="Scan to open My Marimo on your phone"
-                          >
-                            <rect width="100%" height="100%" fill="#ffffff" />
-                            <path d={pairingQrSvg.d} fill="#142318" />
-                          </svg>
-                        </div>
-                      )}
-                      <div className="lan-url-col">
-                        <strong><Smartphone size={14} aria-hidden="true" /> Open on your phone</strong>
-                        {lan.urls.map((u, idx) => (
-                          <div key={u} className="inline-row">
-                            <p className="mono-url">{u}</p>
-                            {idx === 0 && (
-                              <button
-                                type="button"
-                                className="btn-ghost btn-sm"
-                                onClick={() => void handleCopyUrl(u)}
-                              >
-                                {copiedUrl ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                                {copiedUrl ? 'Copied' : 'Copy'}
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        <details className="advanced-details">
-                          <summary>Why does my phone show a security warning?</summary>
-                          <p className="muted-text">
-                            Because My Marimo runs privately on your home Wi-Fi instead of the public internet, it creates a local certificate that your phone doesn&apos;t recognize yet. You only need to continue past it once:
-                          </p>
-                          <ul className="cert-steps">
-                            <li><strong>iPhone / Safari:</strong> Tap <em>Show Details</em> → <em>visit this website</em> → <em>Visit Website</em>.</li>
-                            <li><strong>Android / Chrome:</strong> Tap <em>Advanced</em> → <em>Proceed to address (unsafe)</em>.</li>
-                          </ul>
-                        </details>
-                      </div>
-                    </div>
-
-                    <div className="status-box">
-                      <div>
-                        <strong><ShieldCheck size={14} aria-hidden="true" /> Pairing code</strong>
-                        {lan.activePin ? (
-                          <div className="inline-row">
-                            <p className="big-pin">{lan.activePin.pin}</p>
-                            {pinCountdown && (
-                              <span className="muted-text tabular-nums">Expires in {pinCountdown}</span>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="muted-text">Generate a one-time 6-digit code valid for 5 minutes.</p>
-                        )}
-                      </div>
-                      <button type="button" className="btn-primary" onClick={handleStartPairing}>
-                        {lan.activePin ? 'New code' : 'Start pairing'}
-                      </button>
-                    </div>
-
-                    <h4>Paired Devices</h4>
-                    {lan.devices.length === 0 ? (
-                      <p className="muted-text">No phones or tablets paired yet.</p>
-                    ) : (
-                      <div className="device-list">
-                        {lan.devices.map((d) => (
-                          <div key={d.id} className="device-row">
-                            <div>
-                              <strong>{d.name}</strong>
-                              <span className="muted-text">Last seen {new Date(d.lastSeenAt).toLocaleString()}</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="icon-btn danger"
-                              aria-label={`Revoke ${d.name}`}
-                              onClick={async () => {
-                                await revokeLanDevice(d.id);
-                                setLan(await getLanStatus());
-                              }}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        ))}
+                  <div className="status-box lan-qr-box">
+                    {pairingQrSvg && (
+                      <div className="qr-frame" aria-label={`QR code for ${primaryLanUrl}`}>
+                        <svg
+                          viewBox={pairingQrSvg.viewBox}
+                          width="116"
+                          height="116"
+                          shapeRendering="crispEdges"
+                          role="img"
+                          aria-label="Scan to open My Marimo on your phone"
+                        >
+                          <rect width="100%" height="100%" fill="#ffffff" />
+                          <path d={pairingQrSvg.d} fill="#142318" />
+                        </svg>
                       </div>
                     )}
-                  </>
+                    <div className="lan-url-col">
+                      <strong><Smartphone size={14} aria-hidden="true" /> Open on your phone</strong>
+                      {lan.urls.map((u, idx) => (
+                        <div key={u} className="inline-row">
+                          <p className="mono-url">{u}</p>
+                          {idx === 0 && (
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              onClick={() => void handleCopyUrl(u)}
+                            >
+                              {copiedUrl ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                              {copiedUrl ? 'Copied' : 'Copy'}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <details className="advanced-details">
+                        <summary>Why does my phone show a security warning?</summary>
+                        <p className="muted-text">
+                          Because My Marimo runs privately on your home Wi-Fi instead of the public internet, it creates a local certificate that your phone doesn&apos;t recognize yet. You only need to continue past it once:
+                        </p>
+                        <ul className="cert-steps">
+                          <li><strong>iPhone / Safari:</strong> Tap <em>Show Details</em> → <em>visit this website</em> → <em>Visit Website</em>.</li>
+                          <li><strong>Android / Chrome:</strong> Tap <em>Advanced</em> → <em>Proceed to address (unsafe)</em>.</li>
+                        </ul>
+                      </details>
+                    </div>
+                  </div>
+                )}
+
+                <div className="status-box">
+                  <div>
+                    <strong><ShieldCheck size={14} aria-hidden="true" /> Pairing code</strong>
+                    {lan?.activePin ? (
+                      <div className="inline-row">
+                        <p className="big-pin">{lan.activePin.pin}</p>
+                        {pinCountdown && (
+                          <span className="muted-text tabular-nums">Expires in {pinCountdown}</span>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="muted-text">
+                        Generate a one-time 6-digit code valid for 5 minutes. Used for same-Wi-Fi LAN HTTPS and private reverse proxies (Tailscale Serve or Cloudflare Tunnel).
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleStartPairing}
+                    disabled={!lan}
+                  >
+                    {lan?.activePin ? 'New code' : 'Start pairing'}
+                  </button>
+                </div>
+
+                <h4>Paired Devices</h4>
+                {!lan || lan.devices.length === 0 ? (
+                  <p className="muted-text">No phones or tablets paired yet.</p>
+                ) : (
+                  <div className="device-list">
+                    {lan.devices.map((d) => (
+                      <div key={d.id} className="device-row">
+                        <div>
+                          <strong>{d.name}</strong>
+                          <span className="muted-text">Last seen {new Date(d.lastSeenAt).toLocaleString()}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          aria-label={`Revoke ${d.name}`}
+                          onClick={async () => {
+                            await revokeLanDevice(d.id);
+                            setLan(await getLanStatus());
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
